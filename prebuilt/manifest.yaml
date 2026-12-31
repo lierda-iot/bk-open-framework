@@ -11,14 +11,14 @@ targets:
       bk_net_diag:
         version: 0.3.0
         archive: bk_net_diag-v0.3.0-bk7259-sdk584b9479.tar.gz
-        url: https://github.com/lierda-iot/bk-open-framework/raw/main/prebuilt/archives/bk_net_diag-v0.3.0-bk7259-sdk584b9479.tar.gz
+        url: https://github.com/lierda-iot/bk-open-framework/raw/master/prebuilt/archives/bk_net_diag-v0.3.0-bk7259-sdk584b9479.tar.gz
         sha256: b0c3a79dcc36c8f0a1d7779b76e59fcad6c44a7d9e73c9b16d5ed2b066d36679
         license: LicenseRef-Lierda-Binary-1.0
         requires_sdk_patches: false
       bk_net_mgmt:
         version: 0.3.0
         archive: bk_net_mgmt-v0.3.0-bk7259-sdk584b9479.tar.gz
-        url: https://github.com/lierda-iot/bk-open-framework/raw/main/prebuilt/archives/bk_net_mgmt-v0.3.0-bk7259-sdk584b9479.tar.gz
+        url: https://github.com/lierda-iot/bk-open-framework/raw/master/prebuilt/archives/bk_net_mgmt-v0.3.0-bk7259-sdk584b9479.tar.gz
         sha256: d431703c2b0bcdf7da5e3175d039cb7189f35b79bdb1a0dcc3fb784117ddc4ec
         license: LicenseRef-Lierda-Binary-1.0
         requires_sdk_patches: false
@@ -33,14 +33,14 @@ targets:
       bk_net_diag:
         version: 0.3.0
         archive: bk_net_diag-v0.3.0-bk7258-sdk398cab28.tar.gz
-        url: https://github.com/lierda-iot/bk-open-framework/raw/main/prebuilt/archives/bk_net_diag-v0.3.0-bk7258-sdk398cab28.tar.gz
+        url: https://github.com/lierda-iot/bk-open-framework/raw/master/prebuilt/archives/bk_net_diag-v0.3.0-bk7258-sdk398cab28.tar.gz
         sha256: 83b228b5a41aab96728c6a0b9ff1dfdb057bea8ceea23dd6d6c2c8d8f652ff0b
         license: LicenseRef-Lierda-Binary-1.0
         requires_sdk_patches: false
       bk_net_mgmt:
         version: 0.3.0
         archive: bk_net_mgmt-v0.3.0-bk7258-sdk398cab28.tar.gz
-        url: https://github.com/lierda-iot/bk-open-framework/raw/main/prebuilt/archives/bk_net_mgmt-v0.3.0-bk7258-sdk398cab28.tar.gz
+        url: https://github.com/lierda-iot/bk-open-framework/raw/master/prebuilt/archives/bk_net_mgmt-v0.3.0-bk7258-sdk398cab28.tar.gz
         sha256: 0bdd269ba363ea592060eb2010407985751cb65bd180a129ae9a2f68962e5e6a
         license: LicenseRef-Lierda-Binary-1.0
         requires_sdk_patches: false
@@ -55,14 +55,14 @@ targets:
       bk_net_diag:
         version: 0.3.0
         archive: bk_net_diag-v0.3.0-bk7239n-sdka0c6ca1f.tar.gz
-        url: https://github.com/lierda-iot/bk-open-framework/raw/main/prebuilt/archives/bk_net_diag-v0.3.0-bk7239n-sdka0c6ca1f.tar.gz
+        url: https://github.com/lierda-iot/bk-open-framework/raw/master/prebuilt/archives/bk_net_diag-v0.3.0-bk7239n-sdka0c6ca1f.tar.gz
         sha256: 8cc215d29710e0710acb131e03c9398b702b1f05d94173a718a82c6515d9b3f0
         license: LicenseRef-Lierda-Binary-1.0
         requires_sdk_patches: false
       bk_net_mgmt:
         version: 0.3.0
         archive: bk_net_mgmt-v0.3.0-bk7239n-sdka0c6ca1f.tar.gz
-        url: https://github.com/lierda-iot/bk-open-framework/raw/main/prebuilt/archives/bk_net_mgmt-v0.3.0-bk7239n-sdka0c6ca1f.tar.gz
+        url: https://github.com/lierda-iot/bk-open-framework/raw/master/prebuilt/archives/bk_net_mgmt-v0.3.0-bk7239n-sdka0c6ca1f.tar.gz
         sha256: eb94614a56f4e8174b7571801675f40eb07aa4d08f487379e64ec77f79b5a492
         license: LicenseRef-Lierda-Binary-1.0
         requires_sdk_patches: false
