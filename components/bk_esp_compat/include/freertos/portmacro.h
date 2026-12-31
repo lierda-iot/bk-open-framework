@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#ifndef BK_OPEN_FRAMEWORK_FREERTOS_PORTMACRO_H
+#define BK_OPEN_FRAMEWORK_FREERTOS_PORTMACRO_H
+
+#include "freertos/FreeRTOS.h"
+
+#endif /* BK_OPEN_FRAMEWORK_FREERTOS_PORTMACRO_H */

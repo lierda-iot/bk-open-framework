@@ -1,0 +1,80 @@
+BK Open Framework Prebuilt Binary License v1.0
+================================================
+
+Copyright (c) 2026 Lierda Science & Technology Group Co., Ltd.
+All rights reserved.
+
+SPDX-License-Identifier: LicenseRef-Lierda-Binary-1.0
+
+This license applies ONLY to the prebuilt static libraries and archives
+distributed with the BK Open Framework in the following locations:
+
+  - components/bk_net_diag/prebuilt/
+  - components/bk_net_mgmt/prebuilt/
+  - prebuilt/archives/
+
+The public header files under components/bk_net_diag/include/ and
+components/bk_net_mgmt/include/ are licensed separately under the
+Apache License, Version 2.0. Other parts of the BK Open Framework are
+licensed under Apache-2.0 except where NOTICE says otherwise (e.g.
+GPL-3.0-or-later under components/bk_carplay and examples/carplay, and
+OFL-1.1 glyph bitmap data under the font asset files). No source code
+for the prebuilt libraries is provided under this license.
+
+1. Grant
+
+   Subject to the terms of this license, Lierda Science & Technology
+   Group Co., Ltd. ("Lierda") grants you a limited, non-exclusive,
+   non-transferable, revocable, royalty-free license to:
+
+   (a) use the prebuilt libraries to develop, build and distribute
+       firmware for Beken chips;
+   (b) copy and redistribute the prebuilt libraries, unmodified, as
+       part of your firmware or development environment; and
+   (c) redistribute the prebuilt libraries unmodified together with
+       the BK Open Framework.
+
+   Any redistribution of the prebuilt libraries must include this
+   license and the copyright notice above.
+
+2. Restrictions
+
+   You may not: (a) modify, disassemble, decompile or reverse engineer
+   the prebuilt libraries, except to the extent expressly permitted by
+   applicable law; (b) remove or alter any copyright, trademark or
+   proprietary notice in the prebuilt libraries; (c) use the prebuilt
+   libraries to create a competing library or product that exposes the
+   same API; or (d) sublicense or distribute the prebuilt libraries
+   other than as expressly permitted above.
+
+3. Source Code
+
+   No source code is provided for the prebuilt libraries under this
+   license, and no rights to the source code are granted.
+
+4. GPL Compatibility
+
+   The prebuilt libraries are proprietary and are NOT compatible with
+   the GNU General Public License (GPL). Do not link the prebuilt
+   libraries into any GPL-3.0-or-later firmware (for example firmware
+   built with components/bk_carplay) for redistribution.
+
+5. Ownership and Trademarks
+
+   Lierda and its licensors retain all right, title and interest in the
+   prebuilt libraries. No trademark rights are granted except as
+   required for customary attribution.
+
+6. Disclaimer of Warranty
+
+   THE PREBUILT LIBRARIES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+   KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
+   TITLE, NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR
+   PURPOSE.
+
+7. Limitation of Liability
+
+   IN NO EVENT SHALL LIERDA BE LIABLE FOR ANY DIRECT, INDIRECT,
+   INCIDENTAL, SPECIAL, CONSEQUENTIAL OR OTHER DAMAGES ARISING OUT OF
+   OR IN CONNECTION WITH THE USE OR INABILITY TO USE THE PREBUILT
+   LIBRARIES, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.

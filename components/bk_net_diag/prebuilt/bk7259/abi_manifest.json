@@ -1,0 +1,29 @@
+{
+  "compile_macros": {
+    "CONFIG_BK_OF_NET_DIAG_ENABLE": "1",
+    "CONFIG_BK_OF_NET_MGMT_ENABLE": "1",
+    "CONFIG_BK_OF_NET_MGMT_LSD_COMPAT": "1"
+  },
+  "component": "bk_net_diag",
+  "exported_symbols": [
+    "bk_net_diag_calc_kbps",
+    "bk_net_diag_cli_init",
+    "bk_net_diag_find_header_end",
+    "bk_net_diag_http_check",
+    "bk_net_diag_http_dl_bench",
+    "bk_net_diag_icmp_checksum",
+    "bk_net_diag_icmp_parse_reply",
+    "bk_net_diag_icmp_ping",
+    "bk_net_diag_parse_http_status",
+    "bk_net_diag_tcp_probe"
+  ],
+  "library_file": "libbk_net_diag.a",
+  "library_sha256": "dd32d6e583a7d297a974015a1f319853b678acc75d4c2b0785227072b58e513d",
+  "schema_version": 1,
+  "sdk_patches_manifest_sha256": "4a90d24c3794a861830d7e1928cc99d39076f46197a8030dcd2de03e617d69af",
+  "sdk_peeled_commit_sha": "584b947920c414230f9909375f008e7d6a2c6c6b",
+  "sdk_repository": "https://github.com/bekencorp/bk_avdk_smp.git",
+  "soc": "bk7259",
+  "toolchain_version": "arm-none-eabi-gcc (Arm GNU Toolchain 14.3.Rel1 (Build arm-14.174)) 14.3.1 20250623",
+  "version": "0.3.0"
+}

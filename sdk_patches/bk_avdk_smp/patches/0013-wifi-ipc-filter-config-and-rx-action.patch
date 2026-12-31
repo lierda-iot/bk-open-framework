@@ -1,0 +1,212 @@
+diff --git a/ap/components/bk_wifi/include/wifi_api_ipc.h b/ap/components/bk_wifi/include/wifi_api_ipc.h
+index e30c98034..e0c2242b2 100755
+--- a/ap/components/bk_wifi/include/wifi_api_ipc.h
++++ b/ap/components/bk_wifi/include/wifi_api_ipc.h
+@@ -98,6 +98,8 @@ enum BK_WIFI_API_CMD_TYPE
+     FILTER_FREE_PBUF                    = 0x349,
+     MONITOR_FREE_PBUF                   = 0x34A,
+     MONITOR_GET_RESULT                  = 0x34B,
++    FILTER_SET_CONFIG                   = 0x34C,
++    FILTER_GET_CONFIG                   = 0x34D,
+ 
+     // Common Wi-Fi command section
+     WIFI_GET_CHANNEL                    = 0x360,
+diff --git a/ap/components/bk_wifi/src/wifi_api.c b/ap/components/bk_wifi/src/wifi_api.c
+index 32e3f58ec..c2d2c4e82 100755
+--- a/ap/components/bk_wifi/src/wifi_api.c
++++ b/ap/components/bk_wifi/src/wifi_api.c
+@@ -2259,8 +2259,61 @@ bk_err_t bk_wifi_monitor_register_ind(uint8_t * msg_payload)
+ //Filter
+ bk_err_t bk_wifi_filter_register_cb(const wifi_filter_cb_t filter_cb)
+ {
++    uint32_t enable = (filter_cb != NULL) ? 1U : 0U;
++
+     s_filter_ap_cb = filter_cb;
+-    return wifi_send_com_api_cmd(FILTER_REGISTER_CB, 0);
++    return wifi_send_com_api_cmd(FILTER_REGISTER_CB, 1, enable);
++}
++
++bk_err_t bk_wifi_filter_set_config(const wifi_filter_config_t *filter_config)
++{
++    bk_err_t ret = BK_OK;
++    void *buffer_to_ipc = NULL;
++    uint32_t len = sizeof(wifi_filter_config_t);
++
++    if (filter_config == NULL) {
++        WIFI_LOGE("%s failed, invalid config\r\n", __func__);
++        return BK_ERR_NULL_PARAM;
++    }
++
++    buffer_to_ipc = os_malloc(len);
++    if (!buffer_to_ipc) {
++        WIFI_LOGE("%s malloc failed\r\n", __func__);
++        return BK_ERR_NO_MEM;
++    }
++
++    os_memcpy(buffer_to_ipc, filter_config, len);
++    ret = wifi_send_com_api_cmd(FILTER_SET_CONFIG, 1, (uint32_t)buffer_to_ipc);
++    os_free(buffer_to_ipc);
++
++    return ret;
++}
++
++bk_err_t bk_wifi_filter_get_config(wifi_filter_config_t *filter_config)
++{
++    bk_err_t ret = BK_OK;
++    void *buffer_to_ipc = NULL;
++    uint32_t len = sizeof(wifi_filter_config_t);
++
++    if (filter_config == NULL) {
++        WIFI_LOGE("%s failed, invalid config\r\n", __func__);
++        return BK_ERR_NULL_PARAM;
++    }
++
++    buffer_to_ipc = os_malloc(len);
++    if (!buffer_to_ipc) {
++        WIFI_LOGE("%s malloc failed\r\n", __func__);
++        return BK_ERR_NO_MEM;
++    }
++
++    os_memset(buffer_to_ipc, 0, len);
++    ret = wifi_send_com_api_cmd(FILTER_GET_CONFIG, 1, (uint32_t)buffer_to_ipc);
++    if (ret == BK_OK) {
++        os_memcpy(filter_config, buffer_to_ipc, len);
++    }
++    os_free(buffer_to_ipc);
++
++    return ret;
+ }
+ 
+ wifi_filter_cb_t bk_wifi_filter_get_cb(void)
+diff --git a/cp/components/bk_wifi/src/lsig_monitor.c b/cp/components/bk_wifi/src/lsig_monitor.c
+index f917095a0..111c1f99a 100755
+--- a/cp/components/bk_wifi/src/lsig_monitor.c
++++ b/cp/components/bk_wifi/src/lsig_monitor.c
+@@ -77,6 +77,12 @@ int wifi_filter_set_config(const wifi_filter_config_t *filter_config)
+ 		filter |= NXMAC_ACCEPT_PROBE_RESP_BIT;
+ 	}
+ 
++	if (filter_config->rx_action) {
++		filter |= NXMAC_ACCEPT_OTHER_MGMT_FRAMES_BIT |
++				  NXMAC_ACCEPT_OTHER_BSSID_BIT |
++				  NXMAC_ACCEPT_BROADCAST_BIT;
++	}
++
+ 	/**
+ 	 * Cannot call mm_rx_filter_app_set(filter) directly, because
+ 	 * machw may not in IDLE state, use ke_msg instead.
+diff --git a/cp/components/bk_wifi/src/rw_task.c b/cp/components/bk_wifi/src/rw_task.c
+index 9354d5d19..bf76147ea 100755
+--- a/cp/components/bk_wifi/src/rw_task.c
++++ b/cp/components/bk_wifi/src/rw_task.c
+@@ -365,6 +365,13 @@ void bmsg_tx_raw_handler(BUS_MSG_T *msg)
+ 	uint8_t *pkt = (uint8_t *)msg->arg;
+ 	uint16_t len = msg->len;
+ 	MSDU_NODE_T *node;
++	uint8_t vif_idx;
++
++	vif_idx = rwm_get_monitor_vif_idx();
++	if (vif_idx == INVALID_VIF_IDX)
++		vif_idx = rwm_first_vif_idx();
++	if (vif_idx == INVALID_VIF_IDX)
++		goto exit;
+ 
+ 	node = rwm_tx_node_alloc(len, PBUF_RAW);
+ 	if (node == NULL)
+@@ -373,7 +380,7 @@ void bmsg_tx_raw_handler(BUS_MSG_T *msg)
+ 	// XXX: copy
+ 	rwm_tx_mpdu_renew(pkt, len, node->msdu_ptr);
+ 	node->sta_idx = 0xFF;
+-	node->vif_idx = rwm_get_monitor_vif_idx();  // TODO: BK7236 USE the corrent vif
++	node->vif_idx = vif_idx;
+ 	node->cb = msg->cb;
+ 	node->args = msg->param;
+ 	rwm_transfer_mgmt_node(node);
+@@ -388,15 +395,24 @@ exit:
+ 	} else {
+ 		uint8_t *pkt = (uint8_t *)msg->arg;
+ 		uint16_t len = msg->len;
+-		skb = alloc_skb(len, PBUF_RAW);
++		uint8_t vif_idx = rwm_get_monitor_vif_idx();
++		if (vif_idx == INVALID_VIF_IDX)
++			vif_idx = rwm_first_vif_idx();
++		if (vif_idx == INVALID_VIF_IDX) {
++			os_free(pkt);
++			return;
++		}
++		skb = alloc_skb_for_tx_mgmt(len);
+ 
+-		if (!skb)
++		if (!skb) {
++			os_free(pkt);
+ 			return;
++		}
+ 
+ 		// XXX: copy
+ 		rwm_tx_mpdu_renew(pkt, len, skb->msdu_ptr);
+ 		skb->sta_idx = 0xFF;
+-		skb->vif_idx = rwm_get_monitor_vif_idx();  // TODO: BK7236 USE the corrent vif
++		skb->vif_idx = vif_idx;
+ 		skb->cb = msg->cb;
+ 		skb->args = msg->param;
+ 		os_free(pkt);
+diff --git a/cp/components/bk_wifi/src/wifi_netif.c b/cp/components/bk_wifi/src/wifi_netif.c
+index 2fa09d799..c8db4e25e 100755
+--- a/cp/components/bk_wifi/src/wifi_netif.c
++++ b/cp/components/bk_wifi/src/wifi_netif.c
+@@ -87,6 +87,8 @@ __IRAM3 netif_if_t wifi_netif_vif_to_netif_type(void *vif)
+ 		return NETIF_IF_AP;
+ 	} else if(mac_vif_mgmt_get_type(vif) == VIF_STA) {
+ 		return NETIF_IF_STA;
++	} else if(mac_vif_mgmt_get_type(vif) == VIF_MONITOR) {
++		return NETIF_IF_INVALID;
+ 	} else {
+ 		WIFI_LOGE("unknow netif type\n");
+ 		return NETIF_IF_INVALID;
+diff --git a/cp/components/controller_if/cif_wifi_api.c b/cp/components/controller_if/cif_wifi_api.c
+index 76f3814a2..668b51182 100755
+--- a/cp/components/controller_if/cif_wifi_api.c
++++ b/cp/components/controller_if/cif_wifi_api.c
+@@ -552,7 +552,28 @@ bk_err_t cif_handle_wifi_api_cmd(struct bk_msg_hdr *msg)
+         }
+         case FILTER_REGISTER_CB:
+         {
+-            ret = bk_wifi_filter_register_cb(wifi_filter_cp_cb);
++            uint32_t enable = (arg_info->argc > 0) ? arg_info->args[0] : 1U;
++            ret = bk_wifi_filter_register_cb(enable ? wifi_filter_cp_cb : NULL);
++            break;
++        }
++        case FILTER_SET_CONFIG:
++        {
++            if (arg_info->argc < 1 || arg_info->args[0] == 0) {
++                ret = BK_ERR_PARAM;
++                break;
++            }
++            const wifi_filter_config_t *filter_config = (const wifi_filter_config_t *)arg_info->args[0];
++            ret = bk_wifi_filter_set_config(filter_config);
++            break;
++        }
++        case FILTER_GET_CONFIG:
++        {
++            if (arg_info->argc < 1 || arg_info->args[0] == 0) {
++                ret = BK_ERR_PARAM;
++                break;
++            }
++            wifi_filter_config_t *filter_config = (wifi_filter_config_t *)arg_info->args[0];
++            ret = bk_wifi_filter_get_config(filter_config);
+             break;
+         }
+         case SEND_ARP_SET_RATE_REQ:
+diff --git a/cp/components/controller_if/cif_wifi_api.h b/cp/components/controller_if/cif_wifi_api.h
+index 64ad91885..322d9e36b 100755
+--- a/cp/components/controller_if/cif_wifi_api.h
++++ b/cp/components/controller_if/cif_wifi_api.h
+@@ -80,6 +80,8 @@ enum CIF_WIFI_API_CMD_TYPE
+     FILTER_FREE_PBUF                    = 0x349,
+     MONITOR_FREE_PBUF                   = 0x34A,
+     MONITOR_GET_RESULT                  = 0x34B,
++    FILTER_SET_CONFIG                   = 0x34C,
++    FILTER_GET_CONFIG                   = 0x34D,
+ 
+ 
+     // Common Wi-Fi command section

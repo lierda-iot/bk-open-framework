@@ -1,0 +1,12 @@
+dependencies:
+  espressif/esp_daylight:
+    version: ~1.0.1
+  idf: '>=5.1'
+description: Task scheduling based on periodic and one-time events
+issues: https://github.com/espressif/idf-extra-components/issues
+repository: git://github.com/espressif/idf-extra-components.git
+repository_info:
+  commit_sha: df0d2055ca0ab7f203128227f552656a231144f1
+  path: esp_schedule
+url: https://github.com/espressif/idf-extra-components/tree/master/components/esp_schedule
+version: 1.5.0

@@ -1,0 +1,30 @@
+{
+  "compile_macros": {
+    "CONFIG_BK_OF_NET_DIAG_ENABLE": "1",
+    "CONFIG_BK_OF_NET_MGMT_ENABLE": "1",
+    "CONFIG_BK_OF_NET_MGMT_LSD_COMPAT": "1",
+    "CONFIG_IPV6": "1"
+  },
+  "component": "bk_net_diag",
+  "exported_symbols": [
+    "bk_net_diag_calc_kbps",
+    "bk_net_diag_cli_init",
+    "bk_net_diag_find_header_end",
+    "bk_net_diag_http_check",
+    "bk_net_diag_http_dl_bench",
+    "bk_net_diag_icmp_checksum",
+    "bk_net_diag_icmp_parse_reply",
+    "bk_net_diag_icmp_ping",
+    "bk_net_diag_parse_http_status",
+    "bk_net_diag_tcp_probe"
+  ],
+  "library_file": "libbk_net_diag.a",
+  "library_sha256": "88a3c3f32130a76d99bde7360d2747db23b638878b669145522ef8c015cdd0df",
+  "schema_version": 1,
+  "sdk_patches_manifest_sha256": null,
+  "sdk_peeled_commit_sha": "398cab28b938e69ba2071a597daf00845dd080b6",
+  "sdk_repository": "https://github.com/bekencorp/bk_avdk_smp.git",
+  "soc": "bk7258",
+  "toolchain_version": "arm-none-eabi-gcc (GNU Arm Embedded Toolchain 10.3-2021.10) 10.3.1 20210824 (release)",
+  "version": "0.3.0"
+}

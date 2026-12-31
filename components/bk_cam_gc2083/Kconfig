@@ -1,0 +1,8 @@
+menu "BK Open Framework Camera GC2083"
+    config BK_OF_CAM_GC2083_ENABLE
+        bool "Enable GC2083 MIPI-CSI 1080p camera sensor driver"
+        default y
+        help
+            Enable native BK7259 MIPI-CSI RAW10 driver for GalaxyCore GC2083 (1920x1080).
+            Registers gc2083_detect into .camera_sensor_detect_function_list automatically.
+endmenu

@@ -1,0 +1,16 @@
+menu "BK Open Framework HTTP Range VFS"
+    config BK_OF_HTTP_VFS_ENABLE
+        bool "Enable BK Open Framework read-only HTTP Range VFS"
+        default y
+        depends on BK_OF_PORT_ENABLE && VFS && PSA_MBEDTLS
+
+    config BK_OF_HTTP_VFS_ALLOW_INSECURE_TLS
+        bool "Allow HTTPS without CA bundle (debug / demo CDN only; insecure)"
+        default n
+        depends on BK_OF_HTTP_VFS_ENABLE
+        help
+            By default bk_http_tiny enforces fail-closed TLS certificate verification
+            (MBEDTLS_SSL_VERIFY_REQUIRED) and rejects https:// requests without ca_pem.
+            Enable only for local debugging or demo streams where a CA bundle is not yet
+            provisioned. Do NOT enable in production firmware.
+endmenu

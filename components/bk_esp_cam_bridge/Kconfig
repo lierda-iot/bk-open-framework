@@ -1,0 +1,9 @@
+menu "BK Open Framework: bk_esp_cam_bridge (Espressif esp_cam_sensor Bridge)"
+    config BK_OF_ESP_CAM_BRIDGE_ENABLE
+        bool "Enable Espressif esp_cam_sensor bridge for BK7259/Armino camera pipeline"
+        default y
+        depends on BK_OF_ESP_COMPAT_ENABLE
+        help
+            Bridges unmodified espressif/esp_cam_sensor + espressif/esp_sccb_intf drivers
+            into BK Open Framework and Armino bk_camera_sensor_ctlr_t / ISP pipelines.
+endmenu

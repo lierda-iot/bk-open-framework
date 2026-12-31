@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Wiring is supplied by boards/<board>/pins.h.
+CONFIG_BK_OF_PORT_ENABLE=y
+CONFIG_BK_OF_CH390_ENABLE=y
+CONFIG_SPI=y
+CONFIG_LWIP=y
+CONFIG_DHCP=y
+CONFIG_CLI=y

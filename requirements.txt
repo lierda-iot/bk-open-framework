@@ -1,0 +1,4 @@
+# Host CLI, manifest validation, and tooling dependencies for bk-open-framework
+PyYAML>=6.0,<7.0
+# Optional for `./tools/bk device logs` serial capture:
+# pyserial>=3.5,<4.0

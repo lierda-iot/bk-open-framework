@@ -1,0 +1,107 @@
+schema_version: 1
+registry_api: https://components.espressif.com/api
+manifest: idf_component.yml
+components:
+  espressif/aht20:
+    version: 2.0.0
+    url: https://components-file.espressif.com/components/espressif/aht20/2.0.0/espressif__aht20-v2.0.0.zip
+    sha256: ddaffdcab0e20c5ae7af41c1f79e377df11ca7e1536f063bd642708080209135
+    tree_sha256: 9ed12cd509ca8c2375c86e12c79621b9b4f663ffcfa33716de3d531647d2690b
+    dir: espressif__aht20
+    files: 15
+    dependencies:
+    - espressif/cmake_utilities
+    - espressif/i2c_bus
+  espressif/button:
+    version: 4.2.3
+    url: https://components-file.espressif.com/components/espressif/button/4.2.3/espressif__button-v4.2.3.zip
+    sha256: 01645b200d055b5192b68ef390fb40782ddb75711b2b2257160a8ab7168651be
+    tree_sha256: 55c296165f3c42f20eec87ecfedb6cc57dea134495446c85a9d643d91da06ead
+    dir: espressif__button
+    files: 28
+    dependencies:
+    - espressif/cmake_utilities
+  espressif/esp-modbus:
+    version: 2.1.4
+    url: https://components-file.espressif.com/components/espressif/esp-modbus/2.1.4/espressif__esp-modbus-v2.1.4.zip
+    sha256: bebac15b840e8c25bb4994ddd82d07bfd3b442c4c9fb57c18b9b1db84f023c97
+    tree_sha256: 1f22af87f77e99a16e6d750d56363c885c15bbee1348e221707b5507c70cf559
+    dir: espressif__esp-modbus
+    files: 362
+    dependencies: []
+  espressif/esp_cam_sensor:
+    version: 2.7.0
+    url: https://components-file.espressif.com/components/espressif/esp_cam_sensor/2.7.0/espressif__esp_cam_sensor-v2.7.0.zip
+    sha256: 960a46e51a696462bde785cc602cad762dc5965f65150ef9cb90da0e29874033
+    tree_sha256: 978a0e009df64a583591a480796962b294afd7452ffcea7417099274eae6e75c
+    dir: espressif__esp_cam_sensor
+    files: 543
+    dependencies:
+    - espressif/cmake_utilities
+    - espressif/esp_sccb_intf
+  espressif/esp_daylight:
+    version: 1.0.1
+    url: https://components-file.espressif.com/components/espressif/esp_daylight/1.0.1/espressif__esp_daylight-v1.0.1.zip
+    sha256: d503c2b2da32a6aad003dd010ee8eb35a320d9bc4aa3046949af79ff8b92c0a2
+    tree_sha256: 797dcd28c0abcdd57367f60a65fe4c52ffd358a026c0a63da7e07fc21dfc8e71
+    dir: espressif__esp_daylight
+    files: 21
+    dependencies: []
+  espressif/esp_io_expander:
+    version: 1.2.1
+    url: https://components-file.espressif.com/components/espressif/esp_io_expander/1.2.1/espressif__esp_io_expander-v1.2.1.zip
+    sha256: d9cfa4460f0f79e65fd432f3498a139500f071b95614422795d7c0eb035d9193
+    tree_sha256: adf453625e809e6f68c54ab6af90f72b719dc51653f1faadd9abc6e2200a7da1
+    dir: espressif__esp_io_expander
+    files: 11
+    dependencies: []
+  espressif/esp_io_expander_tca9554:
+    version: 2.0.3
+    url: https://components-file.espressif.com/components/espressif/esp_io_expander_tca9554/2.0.3/espressif__esp_io_expander_tca9554-v2.0.3.zip
+    sha256: ddc7c7b44b68f738da83e693ef5120ca32cc6c5000337da382c6eb8b16780303
+    tree_sha256: 62b645e853f54cd6bce12a637487023018c2b9c8f4e66c9922bd9b4bf5cb5871
+    dir: espressif__esp_io_expander_tca9554
+    files: 17
+    dependencies:
+    - espressif/esp_io_expander
+  espressif/esp_sccb_intf:
+    version: 1.1.0
+    url: https://components-file.espressif.com/components/espressif/esp_sccb_intf/1.1.0/espressif__esp_sccb_intf-v1.1.0.zip
+    sha256: 771fe09ac1fac9e3d895ca2638caf7fc71deeeb43e9a16b72267b42d400e49a3
+    tree_sha256: 505655f94001456ebf97951b0e3d1b7372f1e03ca450993b85b35a07d9e0fa44
+    dir: espressif__esp_sccb_intf
+    files: 24
+    dependencies: []
+  espressif/esp_schedule:
+    version: 1.5.0
+    url: https://components-file.espressif.com/components/espressif/esp_schedule/1.5.0/espressif__esp_schedule-v1.5.0.zip
+    sha256: 016b582da8aa542fb669060de61e4db56ece89551d7ebb64cf68428e978fdc98
+    tree_sha256: 80be798737613f987f418003f49957cf06676db415568c513dc60deae82e4e67
+    dir: espressif__esp_schedule
+    files: 39
+    dependencies:
+    - espressif/esp_daylight
+  espressif/jsmn:
+    version: 1.2.0
+    url: https://components-file.espressif.com/components/espressif/jsmn/1.2.0/espressif__jsmn-v1.2.0.zip
+    sha256: 8dd3fca531949d199370c2ca1bde2987d2e65d59ef753edb26bf5d2b371077e4
+    tree_sha256: fb12eeb97b6ef71561793a4c79c4d9dc3c64427e6d190f7eb019f512c2709a5f
+    dir: espressif__jsmn
+    files: 13
+    dependencies: []
+  espressif/json_generator:
+    version: 2.1.0
+    url: https://components-file.espressif.com/components/espressif/json_generator/2.1.0/espressif__json_generator-v2.1.0.zip
+    sha256: a7d9ae8464f98d6c34b1ed46ba47baa6e05c4e05f99b9aa7003bedeef8f67ac2
+    tree_sha256: 8ba30d4ef3dabe433dec79218028bd316974089f5b4151ffb0c4304858a71372
+    dir: espressif__json_generator
+    files: 14
+    dependencies: []
+  espressif/qrcode:
+    version: 0.2.0
+    url: https://components-file.espressif.com/components/espressif/qrcode/0.2.0/espressif__qrcode-v0.2.0.zip
+    sha256: 186b68083834458b3e368f75bb31585366b1abc4d1f554b193f244528004b8e1
+    tree_sha256: ec37822537a74e669cea35b949b4620f0ab7540f864d8f8d3f1d5b17502e537f
+    dir: espressif__qrcode
+    files: 14
+    dependencies: []

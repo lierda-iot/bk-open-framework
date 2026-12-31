@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+id: bk7239n_wf29
+display_name: "WF29A DK01 (BK7239N)"
+name: bk7239n_wf29
+board: bk7239n_wf29
+model: L-WF29A2A0-DK01
+chip: BK7239N
+ownership: framework
+build_mode: self_contained
+examples:
+  - hello_world
+  - gpio_led_blink
+  - uart_echo
+  - wifi_scan
+  - peripheral_control
+  - lan_device
+  - ble_wifi_provision
+  - ch390_eth
+uarts:
+  uart0:
+    usage: console_and_download_serial_b
+    tx_gpio: 11
+    rx_gpio: 10
+  uart1:
+    usage: external_uart_echo
+    tx_gpio: 0
+    rx_gpio: 1  # shared with KEY1 (active-low button on module PIN4)
+  uart3:
+    usage: openat_serial_a
+    tx_gpio: 17
+    rx_gpio: 18
+    cts_gpio: 19
+    rts_gpio: 20
+gpio_peripherals:
+  buttons:
+    key1_gpio: 1
+    key1_active_low: true
+  leds:
+    led1_gpio: 15
+    led1_active_low: true

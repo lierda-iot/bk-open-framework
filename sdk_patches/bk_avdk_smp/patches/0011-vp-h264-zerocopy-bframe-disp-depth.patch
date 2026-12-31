@@ -1,0 +1,179 @@
+diff --git a/ap/components/bk_video_player/modules/video_decoder/bk_video_player_h264_frame_zerocopy_decoder.c b/ap/components/bk_video_player/modules/video_decoder/bk_video_player_h264_frame_zerocopy_decoder.c
+index 449b2f889..e3a2d08b8 100644
+--- a/ap/components/bk_video_player/modules/video_decoder/bk_video_player_h264_frame_zerocopy_decoder.c
++++ b/ap/components/bk_video_player/modules/video_decoder/bk_video_player_h264_frame_zerocopy_decoder.c
+@@ -84,8 +84,9 @@
+  * decoder-owned frame copies, keeping peak heap usage within budget while still
+  * preserving B-frame display reordering (handled by the DPB). */
+ #define VP_H264_FZC_DISP_DEPTH       1U
++#define VP_H264_FZC_DISP_DEPTH_HD    4U
+ #define VP_H264_FZC_PENDING_PTS_CAP  16U
+-#define VP_H264_FZC_DEQUEUE_TMO_MS   30U
++#define VP_H264_FZC_DEQUEUE_TMO_MS   0U
+ #define VP_H264_FZC_FLUSH_TMO_MS     200U
+ 
+ static bool hw_h264_frame_is_valid_nal_type(uint8_t type)
+@@ -509,6 +510,38 @@ static bool hw_h264_fzc_pts_pop_min(hw_h264_fzc_ctx_t *ctx, uint64_t *out_pts)
+     return true;
+ }
+ 
++/* Fast 16-byte word-burst copy to avoid -Os byte-loop overhead on uncached PSRAM. */
++__attribute__((optimize("O2")))
++static void hw_h264_fzc_fast_copy(uint8_t *dst, const uint8_t *src, uint32_t len)
++{
++    if ((((uintptr_t)dst | (uintptr_t)src | len) & 3U) == 0U)
++    {
++        uint32_t *d = (uint32_t *)dst;
++        const uint32_t *s = (const uint32_t *)src;
++        uint32_t words = len >> 2U;
++        while (words >= 4U)
++        {
++            uint32_t w0 = s[0];
++            uint32_t w1 = s[1];
++            uint32_t w2 = s[2];
++            uint32_t w3 = s[3];
++            d[0] = w0;
++            d[1] = w1;
++            d[2] = w2;
++            d[3] = w3;
++            s += 4;
++            d += 4;
++            words -= 4U;
++        }
++        while (words-- > 0U)
++        {
++            *d++ = *s++;
++        }
++        return;
++    }
++    os_memcpy(dst, src, len);
++}
++
+ /* Copy + compact one pool frame (coded layout, 16-aligned pitch) into a visible
+  * NV12 buffer (stride == visible width), matching the legacy frame decoder's
+  * output layout. */
+@@ -521,20 +554,29 @@ static void hw_h264_fzc_copy_visible_nv12(uint8_t *dst,
+ {
+     if (coded_w == visible_w && coded_h == visible_h)
+     {
+-        os_memcpy(dst, src, (visible_w * visible_h * 3U) / 2U);
++        hw_h264_fzc_fast_copy(dst, src, (visible_w * visible_h * 3U) / 2U);
++        return;
++    }
++
++    if (coded_w == visible_w)
++    {
++        hw_h264_fzc_fast_copy(dst, src, visible_w * visible_h);
++        hw_h264_fzc_fast_copy(dst + visible_w * visible_h,
++                              src + coded_w * coded_h,
++                              visible_w * (visible_h / 2U));
+         return;
+     }
+ 
+     for (uint32_t y = 0; y < visible_h; y++)
+     {
+-        os_memcpy(dst + y * visible_w, src + y * coded_w, visible_w);
++        hw_h264_fzc_fast_copy(dst + y * visible_w, src + y * coded_w, visible_w);
+     }
+ 
+     uint8_t *dst_uv = dst + visible_w * visible_h;
+     const uint8_t *src_uv = src + coded_w * coded_h;
+     for (uint32_t y = 0; y < (visible_h / 2U); y++)
+     {
+-        os_memcpy(dst_uv + y * visible_w, src_uv + y * coded_w, visible_w);
++        hw_h264_fzc_fast_copy(dst_uv + y * visible_w, src_uv + y * coded_w, visible_w);
+     }
+ }
+ 
+@@ -608,7 +650,11 @@ static avdk_err_t hw_h264_fzc_reset_controller(hw_h264_fzc_ctx_t *ctx,
+     cfg.out_width = (uint16_t)vp_h264_align_up(width, 16U);
+     cfg.out_height = (uint16_t)vp_h264_align_up(height, 16U);
+     cfg.out_format = BK_PIXEL_FORMAT_NV12;
+-    cfg.disp_depth = (uint16_t)VP_H264_FZC_DISP_DEPTH;
++    /* Up to 720p, reserve 4 display slots so multi-ref B-pyramid bursts never
++     * starve the pool (at 640x368 each slot is ~412 KB); keep 1 at >720p. */
++    cfg.disp_depth = (((uint32_t)cfg.out_width * (uint32_t)cfg.out_height) <= (1280U * 720U))
++                         ? (uint16_t)VP_H264_FZC_DISP_DEPTH_HD
++                         : (uint16_t)VP_H264_FZC_DISP_DEPTH;
+     cfg.frame_done_cb = hw_h264_frame_done_cb;
+     cfg.frame_done_args = NULL;
+ 
+@@ -874,21 +920,46 @@ static avdk_err_t hw_h264_fzc_decode(struct video_player_video_decoder_ops_s *op
+     ctx->seen_first_frame = true;
+     hw_h264_fzc_pts_push(ctx, in_buffer->pts);
+ 
+-    /* Pull the next display-order frame. With disp_depth=1 the controller
+-     * publishes one frame at a time, so a single dequeue yields the frame to
+-     * show now (B-frame reordering is resolved inside the DPB). The decoded
+-     * NV12 is copy-compacted straight into the engine's pre-allocated output
+-     * buffer - no decoder-owned frame allocation - then the pool slot is
+-     * released immediately so the next decode has a free slot. */
++    /* Drain ALL currently displayable frames from the controller so disp_q
++     * never accumulates a backlog that starves h264d_fbpool (which would drop
++     * a reference slot and poison subsequent frames with NULL ref base). Keep
++     * the newest ready display frame for output and pop pending_pts for every
++     * dequeued frame so A/V sync stays exact. */
+     const uint32_t visible_w = ctx->video_params.width;
+     const uint32_t visible_h = ctx->video_params.height;
+     const uint32_t visible_size = (visible_w * visible_h * 3U) / 2U;
+ 
+-    bk_h264_decode_dequeue_t dq;
+-    os_memset(&dq, 0, sizeof(dq));
+-    dq.timeout_ms = VP_H264_FZC_DEQUEUE_TMO_MS;
++    bool has_frame = false;
++    bk_h264_decode_out_frame_t latest_frame;
++    os_memset(&latest_frame, 0, sizeof(latest_frame));
++    uint64_t latest_pts = in_buffer->pts;
++
++    for (;;)
++    {
++        bk_h264_decode_dequeue_t dq;
++        os_memset(&dq, 0, sizeof(dq));
++        dq.timeout_ms = VP_H264_FZC_DEQUEUE_TMO_MS;
++
++        if (bk_h264_decode_ioctl(ctx->hw_decoder_handle, BK_H264_DECODE_IOCTL_DEQUEUE, &dq) != AVDK_ERR_OK)
++        {
++            break;
++        }
+ 
+-    if (bk_h264_decode_ioctl(ctx->hw_decoder_handle, BK_H264_DECODE_IOCTL_DEQUEUE, &dq) != AVDK_ERR_OK)
++        if (has_frame)
++        {
++            (void)bk_h264_decode_ioctl(ctx->hw_decoder_handle, BK_H264_DECODE_IOCTL_RELEASE, &latest_frame);
++        }
++        latest_frame = dq.frame;
++        has_frame = true;
++
++        uint64_t popped_pts = 0;
++        if (hw_h264_fzc_pts_pop_min(ctx, &popped_pts))
++        {
++            latest_pts = popped_pts;
++        }
++    }
++
++    if (!has_frame)
+     {
+         /* No displayable frame yet (reorder fill). Engine skips this AU. */
+         out_buffer->length = 0;
+@@ -897,17 +968,14 @@ static avdk_err_t hw_h264_fzc_decode(struct video_player_video_decoder_ops_s *op
+ 
+     /* The engine pre-allocates out_buffer->data sized for the configured NV12
+      * frame (width*height*3/2 == visible_size), so the compacted copy fits. */
+-    hw_h264_fzc_copy_visible_nv12(out_buffer->data, dq.frame.data, visible_w, visible_h,
+-                                  dq.frame.width, dq.frame.height);
++    hw_h264_fzc_copy_visible_nv12(out_buffer->data, latest_frame.data, visible_w, visible_h,
++                                  latest_frame.width, latest_frame.height);
+ 
+     /* Return the pool slot right away so the pool never starves. */
+-    (void)bk_h264_decode_ioctl(ctx->hw_decoder_handle, BK_H264_DECODE_IOCTL_RELEASE, &dq.frame);
++    (void)bk_h264_decode_ioctl(ctx->hw_decoder_handle, BK_H264_DECODE_IOCTL_RELEASE, &latest_frame);
+ 
+     out_buffer->length = visible_size;
+-    if (!hw_h264_fzc_pts_pop_min(ctx, &out_buffer->pts))
+-    {
+-        out_buffer->pts = in_buffer->pts;
+-    }
++    out_buffer->pts = latest_pts;
+     return AVDK_ERR_OK;
+ }
+ 

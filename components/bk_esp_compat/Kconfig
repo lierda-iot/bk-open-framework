@@ -1,0 +1,24 @@
+menu "BK Open Framework: bk_esp_compat (Espressif Component Compatibility Layer)"
+    config BK_OF_ESP_COMPAT_ENABLE
+        bool "Enable ESP-IDF v5 / Espressif Registry compatibility layer (FreeRTOS, esp_timer, esp_event, NVS, I2C, GPIO, UART/RS485, led_indicator)"
+        default y
+        depends on BK_OF_PORT_ENABLE && BK_OF_CORE_EVENT_ENABLE && BK_OF_KV_STORAGE_ENABLE && BK_OF_BUTTON_ENABLE && BK_OF_LED_EFFECT_ENABLE
+        help
+            Provides ESP-IDF v5 core headers, FreeRTOS primitives, background esp_timer,
+            default/custom esp_event, NVS + iterator, I2C/GPIO/UART(RS485) HAL shims, led_indicator v2,
+            and CMake/package_manager bridge for unmodified components.espressif.com packages.
+
+    if BK_OF_ESP_COMPAT_ENABLE
+        config SOC_I2C_SUPPORTED
+            bool
+            default y
+
+        config SOC_MIPI_CSI_SUPPORTED
+            bool
+            default y if CSI_CAMERA
+
+        config SOC_LCDCAM_CAM_SUPPORTED
+            bool
+            default y if BK_CAMERA
+    endif
+endmenu

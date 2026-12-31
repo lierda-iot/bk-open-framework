@@ -1,0 +1,13 @@
+diff --git a/ap/components/bk_video_player/src/bk_video_player_video_decode.c b/ap/components/bk_video_player/src/bk_video_player_video_decode.c
+index fe13c9c35..4ac811abb 100755
+--- a/ap/components/bk_video_player/src/bk_video_player_video_decode.c
++++ b/ap/components/bk_video_player/src/bk_video_player_video_decode.c
+@@ -419,7 +419,7 @@ static void bk_video_player_video_decode_thread(void *arg)
+                 next_non_reference_keep_pts_ms = 0;
+                 catchup_recovered_since_ms = 0;
+             }
+-            else if (uniform_drop_active && !seek_drop_protect)
++            else if (uniform_drop_active && !seek_drop_protect && !drop_until_next_idr)
+             {
+                 if (late_ms <= recovery_exit_late_ms)
+                 {

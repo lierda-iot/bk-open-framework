@@ -1,0 +1,18 @@
+menu "BK Open Framework Multi-WAN Network Manager"
+    config BK_OF_NET_MGMT_ENABLE
+        bool "Enable BK Open Framework multi-interface quality monitor & failover"
+        default n
+        depends on BK_OF_PORT_ENABLE && BK_OF_CORE_EVENT_ENABLE && BK_OF_NET_DIAG_ENABLE
+        help
+          Provides Wi-Fi + 4G (USB ECM / UART NIC) quality scoring, default
+          route/DNS failover, and Wi-Fi priority failback built atop bk_net_diag
+          probes and Armino lwIP SO_BINDTODEVICE routing.
+
+    config BK_OF_NET_MGMT_LSD_COMPAT
+        bool "Enable legacy lsd_net_mgmt.h compatibility shim"
+        default n
+        depends on BK_OF_NET_MGMT_ENABLE
+        help
+          Exposes the 6 legacy ESP32 lsd_net_mgmt APIs mapped onto bk_net_mgmt
+          for smooth migration of existing application code.
+endmenu

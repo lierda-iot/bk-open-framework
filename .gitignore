@@ -1,0 +1,27 @@
+__pycache__/
+*.py[cod]
+build/
+build-*/
+build_host/
+.build/
+.bk-runs/
+dist/
+external/
+.pytest_cache/
+.vscode/
+.idea/
+.worktrees/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.log
+bk_flash_*.log
+compile_commands.json
+.venv/
+.workbuddy/
+
+# tools/fonts local generator inputs
+node_modules/
+tools/fonts/fonts/
+tools/fonts/.fontgen/

@@ -1,0 +1,45 @@
+{
+  "compile_macros": {
+    "CONFIG_BK_OF_NET_DIAG_ENABLE": "1",
+    "CONFIG_BK_OF_NET_MGMT_ENABLE": "1",
+    "CONFIG_BK_OF_NET_MGMT_LSD_COMPAT": "1"
+  },
+  "component": "bk_net_mgmt",
+  "depends_abi": {
+    "bk_net_diag": "0.3.0"
+  },
+  "exported_symbols": [
+    "bk_net_mgmt_armino_get_ops",
+    "bk_net_mgmt_armino_register_netif",
+    "bk_net_mgmt_armino_unregister_netif",
+    "bk_net_mgmt_calc_score",
+    "bk_net_mgmt_config_default",
+    "bk_net_mgmt_create",
+    "bk_net_mgmt_destroy",
+    "bk_net_mgmt_get_active_if",
+    "bk_net_mgmt_get_status",
+    "bk_net_mgmt_grade_name",
+    "bk_net_mgmt_if_name",
+    "bk_net_mgmt_is_ready",
+    "bk_net_mgmt_notify_link",
+    "bk_net_mgmt_score_to_grade",
+    "bk_net_mgmt_set_switch_cb",
+    "bk_net_mgmt_step",
+    "lsd_net_mgmt_set_init_config",
+    "lsd_net_register_switch_cb",
+    "lsd_net_send_event",
+    "lsd_netif_get",
+    "lsd_network_is_ready",
+    "lsd_network_mgmt_deinit",
+    "lsd_network_mgmt_init"
+  ],
+  "library_file": "libbk_net_mgmt.a",
+  "library_sha256": "9dcdeec7c17d4db573a9425fe4add890c1700d7b8182605255752e5ea25aa217",
+  "schema_version": 1,
+  "sdk_patches_manifest_sha256": "4a90d24c3794a861830d7e1928cc99d39076f46197a8030dcd2de03e617d69af",
+  "sdk_peeled_commit_sha": "584b947920c414230f9909375f008e7d6a2c6c6b",
+  "sdk_repository": "https://github.com/bekencorp/bk_avdk_smp.git",
+  "soc": "bk7259",
+  "toolchain_version": "arm-none-eabi-gcc (Arm GNU Toolchain 14.3.Rel1 (Build arm-14.174)) 14.3.1 20250623",
+  "version": "0.3.0"
+}

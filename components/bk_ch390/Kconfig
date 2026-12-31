@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+menu "BK Open Framework CH390 SPI Ethernet"
+
+    config BK_OF_CH390_ENABLE
+        bool "Enable CH390D SPI Ethernet driver"
+        depends on SOC_BK7239N
+        depends on BK_OF_PORT_ENABLE
+        depends on LWIP
+        depends on DHCP
+        depends on SPI
+        default n
+        help
+            CH390D SPI 10/100M Ethernet controller driver with LwIP netif integration.
+
+endmenu

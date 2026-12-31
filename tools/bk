@@ -1,0 +1,792 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""bk-open-framework CLI entry point (list-profiles, doctor, fetch, test, build, init-example)."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+
+def _maybe_reexec_repo_venv() -> None:
+    """Transparently re-exec into <repo>/.venv if PyYAML is missing in current Python."""
+    if os.environ.get("BK_NO_AUTO_VENV") == "1":
+        return
+    if importlib.util.find_spec("yaml") is not None:
+        return
+    if os.name == "nt":
+        venv_py = REPO_ROOT / ".venv" / "Scripts" / "python.exe"
+        candidates = (venv_py,)
+    else:
+        candidates = (REPO_ROOT / ".venv" / "bin" / "python3", REPO_ROOT / ".venv" / "bin" / "python")
+    for venv_py in candidates:
+        try:
+            if not venv_py.is_file():
+                continue
+        except OSError:
+            # 跨文件系统/符号链接异常（如 Linux 仓库拷贝到 Windows 后残留的 .venv）不应崩溃
+            continue
+        try:
+            if Path(sys.prefix).resolve() == venv_py.parent.parent.resolve():
+                return
+        except OSError:
+            pass
+        env = os.environ.copy()
+        venv_bin = str(venv_py.parent)
+        cur_path = env.get("PATH", "")
+        if venv_bin not in cur_path.split(os.pathsep):
+            env["PATH"] = f"{venv_bin}{os.pathsep}{cur_path}" if cur_path else venv_bin
+        env["BK_NO_AUTO_VENV"] = "1"
+        os.execve(str(venv_py), [str(venv_py), *sys.argv], env)
+
+
+_maybe_reexec_repo_venv()
+
+from tools.bk_build import (
+    format_build_summary,
+    format_test_summary,
+    inspect_build_log,
+    run_host_tests,
+    run_low_noise_build,
+)
+from tools.bk_device import (
+    capture_serial_logs,
+    decode_crash_addresses,
+    flash_device,
+    format_device_summary,
+    list_serial_ports,
+)
+from tools.bk_doctor import format_env_doctor_report, run_env_doctor
+from tools.bk_init import create_example_scaffold
+from tools.bk_preview import VALID_EMOTIONS, render_robot_face_preview
+
+
+PLATFORMS_DIR = REPO_ROOT / "platforms"
+DEFAULT_PREBUILT_MANIFEST_REL = Path("prebuilt/manifest.yaml")
+DEFAULT_PREBUILT_DIR_REL = Path("external/bk_prebuilt")
+
+
+def _require_pyyaml(command_name: str) -> None:
+    if importlib.util.find_spec("yaml") is None:
+        if os.name == "nt":
+            hint = (
+                "Install dependencies (PowerShell):\n"
+                "  python -m pip install pyyaml\n"
+                "(or create a venv in-repo: python -m venv .venv; .\\.venv\\Scripts\\Activate.ps1; python -m pip install pyyaml)"
+            )
+        else:
+            hint = (
+                "请先安装依赖：\n"
+                "  python3 -m venv .venv && . .venv/bin/activate && python -m pip install pyyaml\n"
+                "（Linux 如提示缺少 venv，可先运行 sudo apt install python3-venv；或直接 python3 -m pip install pyyaml）"
+            )
+        raise RuntimeError(
+            f"Subcommand '{command_name}' requires PyYAML, but the current Python ({sys.executable}) has none.\n"
+            + hint
+        )
+
+
+def _resolve_manifest_path(profile_arg: str) -> Path:
+    _require_pyyaml("profile")
+    from tools.bk_manifest import ManifestValidationError, list_manifests, load_manifest
+
+    candidate = PLATFORMS_DIR / f"{profile_arg}.yaml"
+    if candidate.is_file():
+        return candidate
+    manifests = [(path, load_manifest(path)) for path in list_manifests(PLATFORMS_DIR)]
+    for path, data in manifests:
+        if data["name"] == profile_arg:
+            return path
+    profile_matches = [path for path, data in manifests if data["profile"] == profile_arg]
+    if len(profile_matches) == 1:
+        return profile_matches[0]
+    if len(profile_matches) > 1:
+        names = ", ".join(p.stem for p in profile_matches)
+        raise ManifestValidationError(
+            f"Ambiguous profile '{profile_arg}' matches multiple platforms: {names}. "
+            "Please pass an explicit platform name (see './tools/bk list-profiles')."
+        )
+    raise ManifestValidationError(f"Unknown profile '{profile_arg}'")
+
+
+def cmd_list_profiles(_args: argparse.Namespace) -> int:
+    _require_pyyaml("list-profiles")
+    from tools.bk_manifest import list_manifests, load_manifest
+
+    for path in list_manifests(PLATFORMS_DIR):
+        data = load_manifest(path)
+        sol_state = "none" if data["solution"] is None else data["solution"]["ref"]
+        print(
+            f"{data['name']}\tchip={data['chip']}\tprofile={data['profile']}\t"
+            f"sdk={data['sdk']['ref']}@{data['sdk']['peeled_commit_sha'][:8]}\t"
+            f"solution={sol_state}"
+        )
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    if not args.profile:
+        report = run_env_doctor(repo_root=REPO_ROOT)
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(format_env_doctor_report(report))
+        return int(report["exit_code"])
+
+    _require_pyyaml("doctor --profile")
+    from tools.bk_manifest import ManifestValidationError, load_manifest, verify_git_checkout_sha
+    from tools.bk_prebuilt import verify_prebuilt_state
+
+    manifest_path = _resolve_manifest_path(args.profile)
+    manifest = load_manifest(manifest_path)
+    profile = manifest["profile"]
+
+    if profile == "minimal" and args.solution_dir:
+        print(
+            "ERROR: minimal profile forbids --solution-dir (100% isolated from bk_solution_ai)",
+            file=sys.stderr,
+        )
+        return 2
+
+    standalone = manifest.get("project_layout") == "armino_standalone"
+    cp_tpl = "none" if standalone else f"{manifest['cp_template']['source']}:{manifest['cp_template']['path']}"
+    sol_dep = "none" if manifest["solution"] is None else manifest["solution"]["peeled_commit_sha"]
+    toolchain = shutil.which("arm-none-eabi-gcc")
+    if not toolchain:
+        default_toolchain = "/opt/gcc-arm-none-eabi-10.3-2021.10/bin/arm-none-eabi-gcc"
+        if os.access(default_toolchain, os.X_OK):
+            toolchain = default_toolchain
+    toolchain = toolchain or "not_found_in_path"
+
+    result_data = {
+        "schema_version": 1,
+        "status": "OK",
+        "manifest": manifest_path.name,
+        "name": manifest["name"],
+        "profile": profile,
+        "sdk_peeled_commit_sha": manifest["sdk"]["peeled_commit_sha"],
+        "solution_dependency": sol_dep,
+        "cp_template": cp_tpl,
+        "toolchain_arm_none_eabi_gcc": toolchain,
+    }
+
+    if args.sdk_dir:
+        sdk_dir = Path(args.sdk_dir)
+        verify_git_checkout_sha(sdk_dir, manifest["sdk"]["peeled_commit_sha"], "SDK")
+        if standalone:
+            for entry in ("tools/build_tools/build_files/project_main.mk",
+                          "tools/build_tools/cmake/project.cmake", "middleware/soc/bk7239n"):
+                if not (sdk_dir / entry).exists():
+                    raise ManifestValidationError(f"Missing BK7239N SDK entry: {entry}")
+        elif profile == "minimal":
+            cp_dir = sdk_dir / manifest["cp_template"]["path"]
+            if not cp_dir.is_dir():
+                raise ManifestValidationError(f"Missing minimal CP template directory: {cp_dir}")
+        result_data["sdk_checkout_verified"] = str(sdk_dir)
+
+    if args.solution_dir:
+        sol_dir = Path(args.solution_dir)
+        verify_git_checkout_sha(
+            sol_dir,
+            manifest["solution"]["peeled_commit_sha"],
+            "Solution",
+        )
+        cp_dir = sol_dir / manifest["cp_template"]["path"]
+        if not cp_dir.is_dir():
+            raise ManifestValidationError(f"Missing robot CP template directory: {cp_dir}")
+        result_data["solution_checkout_verified"] = str(sol_dir)
+
+    if manifest.get("sdk_patches") is not None:
+        from tools.sdk_patch.apply_sdk_patches import load_and_validate_patch_manifest
+        patch_manifest = REPO_ROOT / manifest["sdk_patches"]["manifest"]
+        patch_info = load_and_validate_patch_manifest(patch_manifest)
+        if patch_info["base_peeled_commit_sha"] != manifest["sdk"]["peeled_commit_sha"]:
+            raise ManifestValidationError(
+                "Patch manifest base_peeled_commit_sha does not match platform sdk.peeled_commit_sha"
+            )
+        result_data["sdk_patches_verified"] = (
+            f"{len(patch_info['patches'])} ({patch_manifest.relative_to(REPO_ROOT)})"
+        )
+
+    prebuilt_manifest = Path(args.prebuilt_manifest) if args.prebuilt_manifest else (REPO_ROOT / DEFAULT_PREBUILT_MANIFEST_REL)
+    if args.prebuilt_manifest or prebuilt_manifest.is_file():
+        prebuilt_dir = Path(args.prebuilt_dir) if args.prebuilt_dir else (REPO_ROOT / DEFAULT_PREBUILT_DIR_REL)
+        verified_prebuilts = verify_prebuilt_state(
+            repo_root=REPO_ROOT,
+            manifest_path=prebuilt_manifest,
+            dest_root=prebuilt_dir,
+            platform_manifest=manifest,
+            require_extracted_for_sourceless=True,
+        )
+        summary = ",".join(verified_prebuilts) if verified_prebuilts else "manifest_only"
+        result_data["prebuilt_verified"] = summary
+
+    if args.json:
+        print(json.dumps(result_data, indent=2, ensure_ascii=False))
+    else:
+        for key in (
+            "manifest",
+            "name",
+            "profile",
+            "sdk_peeled_commit_sha",
+            "solution_dependency",
+            "cp_template",
+            "toolchain_arm_none_eabi_gcc",
+            "sdk_checkout_verified",
+            "solution_checkout_verified",
+            "sdk_patches_verified",
+            "prebuilt_verified",
+        ):
+            if key in result_data:
+                print(f"{key}={result_data[key]}")
+
+    return 0
+
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    _require_pyyaml("fetch")
+    from tools.bk_fetch import build_fetch_plan, execute_fetch_plan
+    from tools.bk_manifest import load_manifest
+
+    manifest_path = _resolve_manifest_path(args.profile)
+    manifest = load_manifest(manifest_path)
+    dest_root = Path(args.dest_dir)
+    plan = build_fetch_plan(manifest, dest_root)
+    messages = execute_fetch_plan(
+        plan,
+        dry_run=args.dry_run,
+        full_history=args.full_history,
+        progress=not args.quiet,
+    )
+    for msg in messages:
+        print(msg)
+    return 0
+
+
+def cmd_fetch_prebuilt(args: argparse.Namespace) -> int:
+    _require_pyyaml("fetch-prebuilt")
+    from tools.bk_manifest import load_manifest
+    from tools.bk_prebuilt import fetch_prebuilt_components
+
+    manifest_path = Path(args.manifest)
+    dest_root = Path(args.dest_dir)
+    local_dir = Path(args.local_dir) if args.local_dir else None
+    socs = list(args.soc) if args.soc else []
+    if args.profile:
+        plat = load_manifest(_resolve_manifest_path(args.profile))
+        chip_soc = str(plat.get("chip", "")).lower()
+        if chip_soc and chip_soc not in [s.lower() for s in socs]:
+            socs.append(chip_soc)
+    messages = fetch_prebuilt_components(
+        manifest_path=manifest_path,
+        dest_root=dest_root,
+        components=args.component,
+        socs=socs or None,
+        local_dir=local_dir,
+        dry_run=args.dry_run,
+        repo_root=REPO_ROOT,
+        force=args.force,
+    )
+    for msg in messages:
+        print(msg)
+    return 0
+
+
+def cmd_esp_fetch(args: argparse.Namespace) -> int:
+    _require_pyyaml("esp-fetch")
+    from tools.bk_esp_registry import fetch_esp_components
+
+    manifest_path = Path(args.manifest)
+    managed_dir = Path(args.managed_dir)
+    lockfile_path = Path(args.lockfile) if args.lockfile else None
+    result = fetch_esp_components(
+        manifest_path=manifest_path,
+        managed_dir=managed_dir,
+        lockfile_path=lockfile_path,
+        dry_run=args.dry_run,
+        verify_only=args.verify_only,
+    )
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    if result["mode"] == "verify_only":
+        print(f"BK ESP-FETCH: VERIFIED ({len(result['verified'])} components)")
+        for item in result["verified"]:
+            print(f"  - {item}")
+        return 0
+    print(f"BK ESP-FETCH: OK ({result['mode']}, resolved={result['resolved_count']})")
+    for act in result["actions"]:
+        print(f"  - {act}")
+    if result["skipped_builtin"]:
+        print(f"  shimmed_by_bk_esp_compat={','.join(result['skipped_builtin'])}")
+    return 0
+
+
+def cmd_test(args: argparse.Namespace) -> int:
+    result = run_host_tests(
+        repo_root=REPO_ROOT,
+        host_only=args.host_only,
+        tools_only=args.tools_only,
+        filter_regex=args.filter,
+        build_dir=Path(args.build_dir) if args.build_dir else None,
+    )
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        print(format_test_summary(result))
+    return int(result["exit_code"])
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    if args.progress and args.quiet:
+        raise ValueError("Cannot specify both --progress and --quiet")
+    if os.name == "nt":
+        raise RuntimeError(
+            "Windows does not support `python tools\\bk build` directly (dbuild.sh is a bash script).\n"
+            "Use the PowerShell wrapper instead:\n"
+            "  powershell -ExecutionPolicy Bypass -File tools\\build.ps1 -board <board> -example <example>\n"
+            "BK7239N (bk7239n_wf29) also uses tools\\build.ps1 with lowercase single-dash params."
+        )
+    extra_args = list(args.extra_probe_args or [])
+    if extra_args and extra_args[0] == "--":
+        extra_args = extra_args[1:]
+    if args.json or args.quiet:
+        show_progress = False
+    elif args.progress:
+        show_progress = True
+    else:
+        show_progress = bool(sys.stderr.isatty())
+    meta = run_low_noise_build(
+        repo_root=REPO_ROOT,
+        board=args.board,
+        example=args.example,
+        profile=args.profile,
+        sdk_dir=args.sdk_dir,
+        solution_dir=args.solution_dir,
+        config_mode=args.config_mode,
+        clean=args.clean,
+        incremental=args.no_clean_build,
+        with_probe=args.with_probe,
+        extra_probe_args=extra_args or None,
+        progress=show_progress,
+    )
+    if args.json:
+        print(json.dumps(meta, indent=2, ensure_ascii=False))
+    else:
+        print(format_build_summary(meta))
+    return int(meta["exit_code"])
+
+
+def cmd_build_inspect(args: argparse.Namespace) -> int:
+    report = inspect_build_log(
+        repo_root=REPO_ROOT,
+        run=args.run,
+        grep=args.grep,
+        context=args.context,
+        max_matches=args.max_matches,
+        ignore_case=args.ignore_case,
+        full=args.full,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+
+    mode = report["mode"]
+    if mode == "full":
+        print(report["content"], end="")
+        return 0
+    if mode == "grep":
+        print(
+            f"run_id={report['run_id']} pattern={report['pattern']!r} "
+            f"matches={report['total_matches']} truncated={report['truncated']}"
+        )
+        print(f"clean_log={report['clean_log']}")
+        for idx, hunk in enumerate(report["hunks"]):
+            if idx > 0:
+                print("--")
+            for line in hunk["lines"]:
+                print(line)
+        return 0
+
+    meta = report.get("meta") or {}
+    if meta:
+        print(format_build_summary(meta))
+    else:
+        print(f"run_id={report['run_id']} (no meta.json)")
+    return 0
+
+
+def cmd_init_example(args: argparse.Namespace) -> int:
+    target_root = Path(args.out_root) if args.out_root else REPO_ROOT
+    info = create_example_scaffold(
+        repo_root=target_root,
+        name=args.name,
+        with_target_app=args.with_target_app,
+        dry_run=args.dry_run,
+    )
+    if args.json:
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+        return 0
+
+    action = "Planned" if args.dry_run else "Created"
+    print(f"{action} example '{info['name']}' at {info['target_dir']}:")
+    for fpath in info["files"]:
+        print(f"  - {fpath}")
+    print("\nNext steps:")
+    for step_idx, step in enumerate(info["next_steps"], start=1):
+        print(f"{step_idx}. {step}")
+    return 0
+
+
+def cmd_device(args: argparse.Namespace) -> int:
+    if args.device_command == "ports":
+        ports = list_serial_ports(include_all=args.all)
+        if args.json:
+            print(json.dumps({"ports": ports}, indent=2, ensure_ascii=False))
+        elif not ports:
+            print("No candidate USB serial ports detected.")
+        else:
+            for item in ports:
+                print(f"{item['device']}\t{item['description']}\tsource={item['source']}")
+        return 0
+
+    if args.device_command == "flash":
+        result = flash_device(
+            repo_root=REPO_ROOT,
+            port=args.port,
+            bin_path=args.bin,
+            baud=args.baud,
+            reset_type=args.reset_type,
+            loader_bin=args.loader_bin,
+            dry_run=args.dry_run,
+            timeout=args.timeout,
+        )
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            print(format_device_summary(result))
+        return int(result["exit_code"])
+
+    if args.device_command == "logs":
+        result = capture_serial_logs(
+            repo_root=REPO_ROOT,
+            port=args.port,
+            baud=args.baud,
+            duration=args.duration,
+            expect=args.expect,
+            commands=args.cmd,
+            cmd_delay=args.cmd_delay,
+            save_path=args.save,
+            backend=args.backend,
+        )
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            print(format_device_summary(result))
+        return int(result["exit_code"])
+
+    if args.device_command == "crash-decode":
+        result = decode_crash_addresses(
+            elf_path=Path(args.elf),
+            addresses=args.pc,
+            addr2line_bin=args.addr2line_bin,
+            use_docker=args.docker,
+            docker_image=args.docker_image,
+        )
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            print(format_device_summary(result))
+        return int(result["exit_code"])
+
+    raise ValueError(f"Unknown device subcommand: {args.device_command}")
+
+
+def cmd_preview(args: argparse.Namespace) -> int:
+    result = render_robot_face_preview(
+        repo_root=REPO_ROOT,
+        emotion=args.emotion,
+        tick_ms=args.tick_ms,
+        speaking=args.speaking,
+        out_path=Path(args.out) if args.out else None,
+        build_dir=Path(args.build_dir) if args.build_dir else None,
+        rebuild=args.rebuild,
+    )
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        print(
+            f"BK PREVIEW: OK ({result['mode']}, {result['width']}x{result['height']}, "
+            f"{result['size_bytes']} bytes)"
+        )
+        print(f"output={result['output']}")
+        for fr in result["frames"]:
+            print(
+                f"  - {fr['emotion']}: eye=({fr.get('eye_l')},{fr.get('eye_r')}) "
+                f"gaze=({fr.get('gaze_x')},{fr.get('gaze_y')}) "
+                f"mouth={fr.get('mouth')} brow={fr.get('brow')}"
+            )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="bk", description="bk-open-framework CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("list-profiles", help="List locked platform profiles")
+
+    p_doc = sub.add_parser(
+        "doctor",
+        help="Check local build environment (Docker/image/SDK/disk), or validate a specific --profile",
+    )
+    p_doc.add_argument("--profile", help="Optional profile name for strict manifest/checkout verification")
+    p_doc.add_argument("--sdk-dir", help="Optional path to local bk_avdk_smp checkout")
+    p_doc.add_argument("--solution-dir", help="Optional path to local bk_solution_ai checkout")
+    p_doc.add_argument("--prebuilt-manifest", help="Optional path to prebuilt/manifest.yaml")
+    p_doc.add_argument("--prebuilt-dir", help="Optional path to extracted prebuilt directory")
+    p_doc.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    p_fetch = sub.add_parser("fetch", help="Fetch locked SDK (and solution for robot profile)")
+    p_fetch.add_argument("--profile", required=True, help="Profile name")
+    p_fetch.add_argument(
+        "--dest-dir",
+        default=str(REPO_ROOT / "external"),
+        help="Destination directory for external repositories",
+    )
+    p_fetch.add_argument("--dry-run", action="store_true", help="Print fetch plan without cloning")
+    p_fetch.add_argument(
+        "--full-history",
+        action="store_true",
+        help="Clone full Git history instead of shallow (--depth 1) checkout",
+    )
+    p_fetch.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Suppress Git/step progress output on stderr",
+    )
+
+    p_pb = sub.add_parser("fetch-prebuilt", help="Fetch and verify prebuilt component archives (.a)")
+    p_pb.add_argument(
+        "--manifest",
+        default=str(REPO_ROOT / DEFAULT_PREBUILT_MANIFEST_REL),
+        help="Path to prebuilt manifest YAML (default: prebuilt/manifest.yaml)",
+    )
+    p_pb.add_argument(
+        "--component",
+        action="append",
+        help="Component name to fetch (repeatable; defaults to all components in manifest)",
+    )
+    p_pb.add_argument(
+        "--soc",
+        action="append",
+        help="Target SoC to fetch (e.g. bk7259, bk7258, bk7239n; repeatable; defaults to all SoCs)",
+    )
+    p_pb.add_argument(
+        "--profile",
+        help="Optional platform profile name to infer target --soc (e.g. bk7239n_wf29)",
+    )
+    p_pb.add_argument(
+        "--dest-dir",
+        default=str(REPO_ROOT / DEFAULT_PREBUILT_DIR_REL),
+        help="Destination directory for extracted prebuilt libraries",
+    )
+    p_pb.add_argument(
+        "--local-dir",
+        help="Optional local directory containing .tar.gz archives (offline / CI verification)",
+    )
+    p_pb.add_argument("--dry-run", action="store_true", help="Print fetch plan without downloading")
+    p_pb.add_argument(
+        "--force",
+        action="store_true",
+        help="Download prebuilt archive even when local component src/ exists",
+    )
+
+    p_esp = sub.add_parser(
+        "esp-fetch",
+        aliases=["fetch-esp"],
+        help="Fetch unmodified Espressif Registry components from idf_component.yml into managed_components/",
+    )
+    p_esp.add_argument(
+        "--manifest",
+        default=str(REPO_ROOT / "components/bk_esp_compat/idf_component.yml"),
+        help="Path to idf_component.yml (default: components/bk_esp_compat/idf_component.yml)",
+    )
+    p_esp.add_argument(
+        "--managed-dir",
+        default=str(REPO_ROOT / "components/bk_esp_compat/managed_components"),
+        help="Destination managed_components/ directory",
+    )
+    p_esp.add_argument("--lockfile", help="Optional override path for dependencies.lock.yaml")
+    p_esp.add_argument("--dry-run", action="store_true", help="Resolve versions without downloading")
+    p_esp.add_argument("--verify-only", action="store_true", help="Offline verify extracted managed_components/ against lockfile")
+    p_esp.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    p_test = sub.add_parser("test", help="Run Python tool unit tests and Host CTest with compact summary")
+    p_test.add_argument("--host-only", action="store_true", help="Run only Host CMake/CTest suite")
+    p_test.add_argument("--tools-only", action="store_true", help="Run only Python tools/tests suite")
+    p_test.add_argument("--filter", help="Regex/pattern filter passed to ctest -R and unittest -k")
+    p_test.add_argument("--build-dir", help="Host CMake build directory (default: build/host)")
+    p_test.add_argument("--json", action="store_true", help="Print machine-readable JSON summary")
+
+    p_build = sub.add_parser(
+        "build",
+        help="Run low-noise Docker firmware build via dbuild.sh (stores full logs in .bk-runs/build/)",
+    )
+    p_build.add_argument("--profile", help="Target profile (minimal, robot, or usb_4g_ecm)")
+    p_build.add_argument("--board", help="Board overlay under boards/ (e.g. bk7259_robot)")
+    p_build.add_argument("--example", help="Example under examples/ (e.g. audio_player)")
+    p_build.add_argument("--sdk-dir", help="Path to bk_avdk_smp checkout")
+    p_build.add_argument("--solution-dir", help="Path to bk_solution_ai checkout")
+    p_build.add_argument(
+        "--config-mode",
+        choices=["on", "off", "both"],
+        help="Kconfig probe mode (defaults to 'on' when --board/--example is set, else 'both')",
+    )
+    p_build.add_argument("--clean", action="store_true", help="Force clean build (full rebuild)")
+    p_build.add_argument(
+        "--no-clean-build",
+        "--incremental",
+        dest="no_clean_build",
+        action="store_true",
+        help="Force incremental build (passes --no-clean-build to dbuild.sh)",
+    )
+    p_build.add_argument(
+        "--with-probe",
+        action="store_true",
+        help="Inject framework self-test probe component (bk_probe_comp); off by default for clean firmware",
+    )
+    p_build.add_argument("--json", action="store_true", help="Print machine-readable JSON summary")
+    p_build.add_argument(
+        "--progress",
+        action="store_true",
+        help="Show build stage progress on stderr even in non-TTY environments",
+    )
+    p_build.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Suppress live build stage progress even in interactive terminals",
+    )
+    p_build.add_argument(
+        "extra_probe_args",
+        nargs=argparse.REMAINDER,
+        help="Optional extra args forwarded after '--' to dbuild.sh / probe.sh",
+    )
+
+    p_inspect = sub.add_parser(
+        "build-inspect",
+        help="Progressively inspect stored low-noise build logs (.bk-runs/build/)",
+    )
+    p_inspect.add_argument("--run", default="latest", help="Run ID or 'latest' (default: latest)")
+    p_inspect.add_argument("--grep", help="Regex pattern to search inside clean.log")
+    p_inspect.add_argument("--context", type=int, default=4, help="Context lines around each match (default: 4)")
+    p_inspect.add_argument("--max-matches", type=int, default=40, help="Cap matched lines (default: 40)")
+    p_inspect.add_argument("-i", "--ignore-case", action="store_true", help="Case-insensitive --grep")
+    p_inspect.add_argument("--full", action="store_true", help="Print full clean.log")
+    p_inspect.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    p_init = sub.add_parser("init-example", help="Scaffold a minimal example under examples/<name>")
+    p_init.add_argument("name", help="Example name (lowercase letters, digits, underscores)")
+    p_init.add_argument(
+        "--with-target-app",
+        action="store_true",
+        help="Also generate target Armino SMP app/ (CMakeLists.txt, ap_main.c, defconfig.fragment)",
+    )
+    p_init.add_argument("--dry-run", action="store_true", help="Show planned files without writing")
+    p_init.add_argument("--out-root", help="Override target repository root (useful for tests/sandbox)")
+    p_init.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    p_dev = sub.add_parser("device", help="Serial port discovery, flashing, bounded UART logs, and crash decoding")
+    dev_sub = p_dev.add_subparsers(dest="device_command", required=True)
+
+    p_ports = dev_sub.add_parser("ports", help="List candidate USB serial ports")
+    p_ports.add_argument("--all", action="store_true", help="Include all system serial devices (e.g. Bluetooth)")
+    p_ports.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    p_flash = dev_sub.add_parser("flash", help="Flash firmware binary via bk_loader")
+    p_flash.add_argument("--port", required=True, help="Target serial port (e.g. /dev/cu.usbserial-120)")
+    p_flash.add_argument("--bin", help="Path to all-app.bin (defaults to latest bk build artifact)")
+    p_flash.add_argument("--baud", type=int, default=1500000, help="Download baud rate (default: 1500000)")
+    p_flash.add_argument("--reset-type", type=int, default=3, help="bk_loader --reset_type value (default: 3)")
+    p_flash.add_argument("--loader-bin", help="Override bk_loader executable path")
+    p_flash.add_argument("--timeout", type=float, default=180.0, help="Max flash duration in seconds (default: 180)")
+    p_flash.add_argument("--dry-run", action="store_true", help="Print planned bk_loader command without flashing")
+    p_flash.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    p_logs = dev_sub.add_parser("logs", help="Capture bounded UART logs and optionally send ap_cmd commands")
+    p_logs.add_argument("--port", required=True, help="Target serial port")
+    p_logs.add_argument("--baud", type=int, default=115200, help="UART baud rate (default: 115200)")
+    p_logs.add_argument("--duration", type=float, default=10.0, help="Max capture window in seconds (default: 10)")
+    p_logs.add_argument("--expect", help="Regex pattern; exits 0 immediately when matched, else 1 on timeout")
+    p_logs.add_argument("--cmd", action="append", help="Command line to send over UART (repeatable, e.g. 'ap_cmd prov_status')")
+    p_logs.add_argument("--cmd-delay", type=float, default=0.2, help="Delay before/between sent commands in seconds")
+    p_logs.add_argument("--save", help="Optional extra path to save the captured clean log")
+    p_logs.add_argument("--backend", choices=["auto", "pyserial", "posix"], default="auto", help="Serial I/O backend")
+    p_logs.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    p_crash = dev_sub.add_parser("crash-decode", help="Decode crash PC addresses via arm-none-eabi-addr2line")
+    p_crash.add_argument("--elf", required=True, help="Path to matching unstripped app.elf")
+    p_crash.add_argument("--pc", nargs="+", required=True, help="One or more hex PC addresses")
+    p_crash.add_argument("--addr2line-bin", help="Override arm-none-eabi-addr2line path")
+    p_crash.add_argument("--docker", action="store_true", help="Force decoding inside Docker image")
+    p_crash.add_argument("--docker-image", default="bekencorp/armino-idk:1.5", help="Docker image for fallback decoding")
+    p_crash.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    p_prev = sub.add_parser(
+        "preview",
+        help="Render Host UI preview PNG from example_display_lvgl / bk_robot_face (no hardware required)",
+    )
+    p_prev.add_argument(
+        "--emotion",
+        default="sheet",
+        choices=["sheet", *VALID_EMOTIONS],
+        help="Single emotion or 2x2 'sheet' contact sheet (default: sheet)",
+    )
+    p_prev.add_argument("--tick-ms", type=int, default=100, help="Animation timestamp in ms for single mode")
+    p_prev.add_argument("--speaking", action="store_true", help="Enable TTS lip-sync modulation for single mode")
+    p_prev.add_argument("--out", help="Output PNG path (default: .bk-runs/preview/robot_face_*.png)")
+    p_prev.add_argument("--build-dir", help="Host CMake build directory (default: build/host)")
+    p_prev.add_argument("--rebuild", action="store_true", help="Force rebuilding Host example_display_lvgl")
+    p_prev.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "list-profiles":
+            return cmd_list_profiles(args)
+        if args.command == "doctor":
+            return cmd_doctor(args)
+        if args.command == "fetch":
+            return cmd_fetch(args)
+        if args.command == "fetch-prebuilt":
+            return cmd_fetch_prebuilt(args)
+        if args.command in ("esp-fetch", "fetch-esp"):
+            return cmd_esp_fetch(args)
+        if args.command == "test":
+            return cmd_test(args)
+        if args.command == "build":
+            return cmd_build(args)
+        if args.command == "build-inspect":
+            return cmd_build_inspect(args)
+        if args.command == "init-example":
+            return cmd_init_example(args)
+        if args.command == "device":
+            return cmd_device(args)
+        if args.command == "preview":
+            return cmd_preview(args)
+    except (ValueError, FileNotFoundError, FileExistsError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

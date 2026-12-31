@@ -1,0 +1,171 @@
+BK Open Framework
+Copyright 2026 BK Open Framework Contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+Exceptions: `components/bk_carplay` and `examples/carplay` are licensed
+under GPL-3.0-or-later; the closed-source prebuilt binaries listed in
+Section 8 are licensed under a proprietary binary license (see
+`prebuilt/LICENSE-PREBUILT`).
+
+========================================================================
+Third-Party Acknowledgments and References
+========================================================================
+
+1. Xiaozhi WebSocket Protocol Reference
+   - Reference: 78/xiaozhi-esp32 (docs/websocket.md)
+   - License: MIT License
+   - Usage: `components/bk_xiaozhi` implements a clean-room C client
+     referencing the public Xiaozhi WebSocket wire-format specification.
+
+2. Beken Armino SMP / BK AVDK SDK
+   - Upstream: bekencorp/bk_avdk_smp, bekencorp/bk_solution_ai
+   - License: Apache-2.0
+   - Usage: Referenced externally via `platforms/*.yaml` manifests.
+     Proprietary binary blobs and non-redistributable demo assets are
+     excluded from this repository.
+
+3. Optional CarPlay Component (Isolated License Boundary)
+   - Path: `components/bk_carplay`, `examples/carplay`
+   - License: GPL-3.0-or-later (see `components/bk_carplay/COPYING`)
+   - Usage: Kept self-contained from Apache-2.0 core framework components
+     and only linked when explicitly building the `carplay` example.
+     Distributed in full source form (never as a sourceless `.a`).
+     See `components/bk_carplay/NOTICE` and
+     `components/bk_carplay/THIRD_PARTY_NOTICES.md` for upstream credits
+     and MFi authentication material disclosures.
+
+4. Vendored Espressif Registry Managed Components
+   - Path: `components/bk_esp_compat/managed_components/`
+   - Components:
+     * `espressif__aht20` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__button` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__esp-modbus` (Apache-2.0, Copyright Espressif Systems;
+       includes FreeModbus components under BSD-3-Clause, Copyright (c) 2006 Christian Walter)
+     * `espressif__esp_cam_sensor` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__esp_daylight` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__esp_io_expander` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__esp_io_expander_tca9554` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__esp_sccb_intf` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__esp_schedule` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__jsmn` (MIT License, Copyright (c) 2010 Serge A. Zaitsev)
+     * `espressif__json_generator` (Apache-2.0, Copyright Espressif Systems)
+     * `espressif__qrcode` (Apache-2.0, Copyright Espressif Systems;
+       includes QR Code generator library by Project Nayuki, MIT License)
+   - Usage: Unmodified upstream packages integrated via `bk_esp_compat`.
+     See each component directory's `LICENSE` file for full license text.
+
+5. CherryUSB CDC-ECM Class Driver Adaptation (BK7258 Workspace Script)
+   - Upstream: CherryUSB (`usbh_cdc_ecm.c`, Copyright (c) 2024, sakumisu)
+   - License: Apache-2.0
+   - Usage: Embedded in `tools/sdk_patch/prepare_sdk_workspace.sh` to
+     enable USB Host CDC-ECM support on BK7258 (`release/v3.1.1.10`).
+
+6. GalaxyCore GC2083 Register Sequences & AE Gain Tables
+   - Upstream: sophgo/SensorSupportList (`gcore_gc2083`)
+   - License: BSD-2-Clause License
+   - Usage: `components/bk_cam_gc2083/src/bk_cam_gc2083_core.c` incorporates
+     sensor initialization register sequences and analog/digital gain tables
+     derived from `sophgo/SensorSupportList`.
+   - Copyright: Copyright (c) 2023, Sophgo Technologies
+   - License text (BSD-2-Clause):
+
+       Copyright (c) 2023, Sophgo Technologies
+
+       Redistribution and use in source and binary forms, with or without
+       modification, are permitted provided that the following conditions are met:
+
+       1. Redistributions of source code must retain the above copyright notice, this
+          list of conditions and the following disclaimer.
+
+       2. Redistributions in binary form must reproduce the above copyright notice,
+          this list of conditions and the following disclaimer in the documentation
+          and/or other materials provided with the distribution.
+
+       THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+       AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+       IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+       DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+       FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+       DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+       SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+       CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+       OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+       OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+7. UART 4G Modem Adaptation (`bk_modem_uart`)
+   - Upstream: 78/esp-ml307 (https://github.com/78/esp-ml307)
+   - License: Apache-2.0
+   - Usage: `components/bk_modem_uart` adapts the AT command abstraction,
+     modem state machine and UART NIC data plane from `78/esp-ml307` for
+     bk-open-framework (files carry upstream attribution in their headers).
+
+8. Closed-Source Prebuilt Components (Proprietary Binary License)
+   - Paths: `components/bk_net_diag/prebuilt/`,
+     `components/bk_net_mgmt/prebuilt/`, `prebuilt/archives/`
+   - Copyright (c) 2026 Lierda Science & Technology Group Co., Ltd.
+   - License: LicenseRef-Lierda-Binary-1.0 (full text in
+     `prebuilt/LICENSE-PREBUILT` and each component's `LICENSE-PREBUILT`)
+   - Usage: Distributed as prebuilt static libraries (`libbk_net_diag.a`,
+     `libbk_net_mgmt.a`) only; no source code is provided. The public
+     headers and build glue (`CMakeLists.txt`, `Kconfig`, `exports.sym`)
+     under `components/bk_net_diag/` and `components/bk_net_mgmt/` remain
+     Apache-2.0. These proprietary binaries are not compatible with
+     GPL-3.0-or-later and must not be linked into redistributed GPL
+     firmware (for example firmware built with `components/bk_carplay`).
+
+9. Generated Font Bitmaps (OFL)
+   - Files: `examples/key_mate/app/key_mate_font_zh.c`,
+     `examples/key_mate/app/key_mate_font_keycap.c`,
+     `examples/key_mate/app/key_mate_evb_fonts.c`,
+     `examples/face_recognition/face_ui_font_zh.h`,
+     `examples/xiaozhi_robot/app/lv_font_gb2312_16.c`
+   - Generator: `tools/fonts/regenerate_fonts.js` with lv_font_conv 1.5.3
+     and glyph sets in `tools/fonts/font_sets.json`
+   - Source fonts:
+     * Noto Sans SC Regular (`notofonts/noto-cjk`,
+       `Sans/SubsetOTF/SC/NotoSansSC-Regular.otf`), SHA-256
+       `faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9`
+     * Noto Sans Bold (Google Noto Fonts), SHA-256
+       `3a08a47daa00cade516425c15c57615aef2fd418ec9811a7b9f465088f92cc05`
+   - Copyright:
+     * Noto Sans SC Regular: Copyright 2014-2021 Adobe
+       (http://www.adobe.com/). Noto is a trademark of Google Inc.
+     * Noto Sans Bold: Copyright 2022 The Noto Project Authors
+       (https://github.com/notofonts/latin-greek-cyrillic)
+   - License: SIL Open Font License 1.1 (full text in
+     `tools/fonts/OFL-1.1.txt`)
+   - Usage: Embedded glyph bitmaps are generated from the OFL fonts
+     above; the font software itself is not included in this repository.
+     The U+21B5 return arrow in the KeyMate subset is rendered from the
+     U+23CE symbol of Noto Sans SC Regular. The generated C/H files
+     contain glyph bitmap data derived from these fonts and are
+     distributed under SIL OFL 1.1; the generator script
+     (`tools/fonts/regenerate_fonts.js`) remains Apache-2.0.
+
+========================================================================
+Third-Party Trademark Notice
+========================================================================
+
+All product names, logos, and brands are property of their respective
+owners and are used in this repository solely for technical
+identification and interoperability:
+
+- Apple, CarPlay, AirPlay, iAP2, MFi, and iPhone are trademarks or
+  registered trademarks of Apple Inc. This project is an independent
+  open-source effort and is not affiliated with, endorsed by, or
+  certified by Apple Inc.
+- Espressif, ESP-IDF, and ESP-NOW are trademarks or registered
+  trademarks of Espressif Systems (Shanghai) Co., Ltd.
+- Beken and Armino are trademarks of Beken Corporation.
+- Agora is a trademark of Agora, Inc.

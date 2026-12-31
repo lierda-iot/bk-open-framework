@@ -1,0 +1,210 @@
+diff --git a/ap/components/bk_bluetooth/service/common/ble_boarding.c b/ap/components/bk_bluetooth/service/common/ble_boarding.c
+index 56568f28e..be2266aa1 100755
+--- a/ap/components/bk_bluetooth/service/common/ble_boarding.c
++++ b/ap/components/bk_bluetooth/service/common/ble_boarding.c
+@@ -76,6 +76,30 @@ static beken_semaphore_t ble_boarding_sema = NULL;
+ static ble_err_t s_at_cmd_status = BK_ERR_BLE_SUCCESS;
+ static uint8_t s_conn_ind = ~0;
+ 
++/*
++ * Advertising auto-restart after a peer disconnects. The BLE stack stops the
++ * connectable advertising when a phone connects, and this service never
++ * re-armed it on BLE_5_DISCONNECT_EVENT, so a phone that dropped the link
++ * could not find the device again until the whole service was restarted.
++ * The last advertising payload is cached on adv_start()/adv_stop() clears it,
++ * and a small worker (command callbacks must not run inside the notice
++ * callback context) re-arms advertising after a link is lost.
++ */
++#define BLE_BOARDING_ADV_CACHE_MAX_LEN 64
++static uint8_t s_last_adv_data[BLE_BOARDING_ADV_CACHE_MAX_LEN];
++static uint16_t s_last_adv_len;
++static uint8_t s_last_scan_rsp_data[BLE_BOARDING_ADV_CACHE_MAX_LEN];
++static uint16_t s_last_scan_rsp_len;
++static beken_semaphore_t s_adv_restart_sema = NULL;
++static beken_thread_t s_adv_restart_thd = NULL;
++static volatile uint8_t s_adv_restart_exit = 0;
++
++static void ble_boarding_adv_restart_thread(void *arg);
++int ble_boarding_adv_start(uint8_t *adv_data, uint16_t adv_len);
++int ble_boarding_adv_start_with_scan_rsp(uint8_t *adv_data, uint16_t adv_len,
++                                         uint8_t *scan_rsp_data, uint16_t scan_rsp_len);
++int ble_boarding_adv_stop(void);
++
+ enum boarding_mode
+ {
+     BOARDING_MODE_UNKNOW,
+@@ -537,6 +561,10 @@ static void ble_at_legacy_notice_cb(ble_notice_t notice, void *param)
+             ble_discon_ind_t *d_ind = (ble_discon_ind_t *)param;
+             LOGD("d_ind:conn_idx:%d,reason:%d\r\n", d_ind->conn_idx, d_ind->reason);
+             s_conn_ind = ~0;
++            if (s_adv_restart_sema != NULL && s_last_adv_len > 0)
++            {
++                rtos_set_semaphore(&s_adv_restart_sema);
++            }
+             #if CONFIG_WIFI_CSI_EN
+             extern beken_semaphore_t bk_csi_ble_provisioning_sema;
+             extern uint8_t bk_csi_ble_send_flag;
+@@ -700,6 +728,61 @@ int ble_boarding_notify(uint8_t *data, uint16_t length)
+     }
+ }
+ 
++static void ble_boarding_adv_restart_thread(void *arg)
++{
++    (void)arg;
++
++    for (;;)
++    {
++        uint8_t adv[BLE_BOARDING_ADV_CACHE_MAX_LEN];
++        uint8_t rsp[BLE_BOARDING_ADV_CACHE_MAX_LEN];
++        uint16_t adv_len;
++        uint16_t rsp_len;
++
++        if (rtos_get_semaphore(&s_adv_restart_sema, BEKEN_WAIT_FOREVER) != BK_OK)
++        {
++            continue;
++        }
++        if (s_adv_restart_exit)
++        {
++            break;
++        }
++        if (s_last_adv_len == 0)
++        {
++            continue;
++        }
++        /* Let the stack finish tearing down the link before re-arming adv. */
++        rtos_delay_milliseconds(100);
++        if (s_adv_restart_exit || s_last_adv_len == 0)
++        {
++            continue;
++        }
++
++        os_memcpy(adv, s_last_adv_data, s_last_adv_len);
++        adv_len = s_last_adv_len;
++        rsp_len = s_last_scan_rsp_len;
++        if (rsp_len > 0)
++        {
++            os_memcpy(rsp, s_last_scan_rsp_data, rsp_len);
++        }
++
++        LOGI("BLE disconnected, restart adv\r\n");
++        /* Drop any stale advertising activity left by the stopped connection. */
++        ble_boarding_adv_stop();
++        if (rsp_len > 0)
++        {
++            ble_boarding_adv_start_with_scan_rsp(adv, adv_len, rsp, rsp_len);
++        }
++        else
++        {
++            ble_boarding_adv_start(adv, adv_len);
++        }
++    }
++
++    s_adv_restart_thd = NULL;
++    rtos_delete_thread(NULL);
++}
++
+ int ble_boarding_init_ex(ble_boarding_info_t *info, uint8_t add_service)
+ {
+     bt_err_t ret = BK_FAIL;
+@@ -714,6 +797,28 @@ int ble_boarding_init_ex(ble_boarding_info_t *info, uint8_t add_service)
+         goto error;
+     }
+ 
++    if (s_adv_restart_thd == NULL)
++    {
++        s_adv_restart_exit = 0;
++        if (s_adv_restart_sema == NULL)
++        {
++            ret = rtos_init_semaphore(&s_adv_restart_sema, 1);
++            if (ret != BK_OK)
++            {
++                goto error;
++            }
++        }
++        ret = rtos_create_thread(&s_adv_restart_thd, BEKEN_DEFAULT_WORKER_PRIORITY,
++                                 "ble_adv_rst",
++                                 (beken_thread_function_t)ble_boarding_adv_restart_thread,
++                                 3072, NULL);
++        if (ret != BK_OK)
++        {
++            LOGW("create adv restart thread failed %d\n", ret);
++            s_adv_restart_thd = NULL;
++        }
++    }
++
+     if (!add_service)
+     {
+         return BK_OK;
+@@ -799,6 +904,14 @@ int ble_boarding_deinit(void)
+ 
+     s_conn_ind = ~0;
+ 
++    s_last_adv_len = 0;
++    s_last_scan_rsp_len = 0;
++    if (s_adv_restart_sema != NULL && s_adv_restart_thd != NULL)
++    {
++        s_adv_restart_exit = 1;
++        rtos_set_semaphore(&s_adv_restart_sema);
++    }
++
+     return BK_OK;
+ }
+ 
+@@ -842,6 +955,18 @@ int ble_boarding_adv_start(uint8_t *adv_data, uint16_t adv_len)
+     int actv_idx = 0;
+     bt_err_t ret = BK_FAIL;
+ 
++    /* Remember the payload so advertising can be re-armed after a disconnect. */
++    s_last_scan_rsp_len = 0;
++    if (adv_data != NULL && adv_len > 0 && adv_len <= sizeof(s_last_adv_data))
++    {
++        os_memcpy(s_last_adv_data, adv_data, adv_len);
++        s_last_adv_len = adv_len;
++    }
++    else
++    {
++        s_last_adv_len = 0;
++    }
++
+     /* set adv paramters */
+     os_memset(&adv_param, 0, sizeof(ble_adv_param_t));
+     adv_param.chnl_map = 7;
+@@ -934,6 +1059,27 @@ int ble_boarding_adv_start_with_scan_rsp(uint8_t *adv_data, uint16_t adv_len,
+     int actv_idx = 0;
+     bt_err_t ret = BK_FAIL;
+ 
++    /* Remember the payload so advertising can be re-armed after a disconnect. */
++    if (adv_data != NULL && adv_len > 0 && adv_len <= sizeof(s_last_adv_data))
++    {
++        os_memcpy(s_last_adv_data, adv_data, adv_len);
++        s_last_adv_len = adv_len;
++    }
++    else
++    {
++        s_last_adv_len = 0;
++    }
++    if (scan_rsp_data != NULL && scan_rsp_len > 0 &&
++        scan_rsp_len <= sizeof(s_last_scan_rsp_data))
++    {
++        os_memcpy(s_last_scan_rsp_data, scan_rsp_data, scan_rsp_len);
++        s_last_scan_rsp_len = scan_rsp_len;
++    }
++    else
++    {
++        s_last_scan_rsp_len = 0;
++    }
++
+     /* set adv paramters */
+     os_memset(&adv_param, 0, sizeof(ble_adv_param_t));
+     adv_param.chnl_map = 7;
+@@ -1044,6 +1190,10 @@ int ble_boarding_adv_stop(void)
+     int actv_idx = 0;
+     bt_err_t ret = BK_OK;
+ 
++    /* An explicit stop disables auto-restart until adv_start() is called again. */
++    s_last_adv_len = 0;
++    s_last_scan_rsp_len = 0;
++
+     actv_idx = bk_ble_find_actv_state_idx_handle(AT_ACTV_ADV_STARTED);
+ 
+     if (actv_idx != AT_BLE_MAX_ACTV)

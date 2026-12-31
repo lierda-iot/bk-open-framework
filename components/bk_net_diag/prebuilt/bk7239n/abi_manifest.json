@@ -1,0 +1,29 @@
+{
+  "compile_macros": {
+    "CONFIG_BK_OF_NET_DIAG_ENABLE": "1",
+    "CONFIG_BK_OF_NET_MGMT_ENABLE": "1",
+    "CONFIG_BK_OF_NET_MGMT_LSD_COMPAT": "1"
+  },
+  "component": "bk_net_diag",
+  "exported_symbols": [
+    "bk_net_diag_calc_kbps",
+    "bk_net_diag_cli_init",
+    "bk_net_diag_find_header_end",
+    "bk_net_diag_http_check",
+    "bk_net_diag_http_dl_bench",
+    "bk_net_diag_icmp_checksum",
+    "bk_net_diag_icmp_parse_reply",
+    "bk_net_diag_icmp_ping",
+    "bk_net_diag_parse_http_status",
+    "bk_net_diag_tcp_probe"
+  ],
+  "library_file": "libbk_net_diag.a",
+  "library_sha256": "dbb7978a1ac3b69aa69fe397fdcc75109e40fa8218dba9cfda6ac753ebdcc1e7",
+  "schema_version": 1,
+  "sdk_patches_manifest_sha256": null,
+  "sdk_peeled_commit_sha": "a0c6ca1f10af2e9361cb706ad3c902cc08092c39",
+  "sdk_repository": "https://github.com/bekencorp/bk_idk.git",
+  "soc": "bk7239n",
+  "toolchain_version": "arm-none-eabi-gcc (GNU Arm Embedded Toolchain 10.3-2021.10) 10.3.1 20210824 (release)",
+  "version": "0.3.0"
+}

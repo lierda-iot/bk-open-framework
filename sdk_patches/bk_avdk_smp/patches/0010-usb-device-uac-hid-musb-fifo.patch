@@ -1,0 +1,188 @@
+diff --git a/ap/components/bk_usb/CMakeLists.txt b/ap/components/bk_usb/CMakeLists.txt
+index de7d88b40..a8e090b72 100755
+--- a/ap/components/bk_usb/CMakeLists.txt
++++ b/ap/components/bk_usb/CMakeLists.txt
+@@ -110,10 +110,14 @@ if (CONFIG_USB)
+ 			)
+ 		endif() # CONFIG_USBD_UVC
+ 
++		if (CONFIG_USBD_UAC)
++			list(APPEND srcs
++				${BK_CHERRYUSB_DIR}/class/audio/usbd_audio.c
++			)
++		endif() # CONFIG_USBD_UAC
++
+ 		if (CONFIG_USBD_HID)
+ 			list(APPEND srcs
+-				#${BK_CHERRYUSB_DIR}/demo/beken/usb_device/hid/hid_common.c
+-				${BK_CHERRYUSB_DIR}/demo/beken/usb_device/hid/hid_mouse_lpm.c
+ 				${BK_CHERRYUSB_DIR}/class/hid/usbd_hid.c
+ 			)
+ 		endif() # CONFIG_USBD_HID
+diff --git a/ap/components/bk_usb/CherryUSB/port/beken_musb/usb_dc_beken_musb_mhdrc.c b/ap/components/bk_usb/CherryUSB/port/beken_musb/usb_dc_beken_musb_mhdrc.c
+index b15c5f57a..9161720f4 100644
+--- a/ap/components/bk_usb/CherryUSB/port/beken_musb/usb_dc_beken_musb_mhdrc.c
++++ b/ap/components/bk_usb/CherryUSB/port/beken_musb/usb_dc_beken_musb_mhdrc.c
+@@ -147,6 +147,28 @@ struct musb_udc {
+     struct musb_ep_state out_ep[USB_NUM_BIDIR_ENDPOINTS]; /*!< OUT endpoint parameters */
+ } g_musb_udc;
+ 
++/* File-local per-endpoint FIFO slot cache so repeated SET_INTERFACE
++ * close/open cycles (e.g. UAC altsetting 0 <-> 1) reuse the original FIFO
++ * slot without altering g_musb_udc layout (shared with RISC-V bridge). */
++#ifndef MUSB_DC_FIFO_TOTAL_BYTES
++#define MUSB_DC_FIFO_TOTAL_BYTES 4096U
++#endif
++
++struct musb_dc_fifo_slot {
++    uint16_t addr_bytes;
++    uint16_t size_bytes;
++    uint8_t  size_code;
++};
++
++static struct musb_dc_fifo_slot s_musb_dc_tx_fifo[USB_NUM_BIDIR_ENDPOINTS];
++static struct musb_dc_fifo_slot s_musb_dc_rx_fifo[USB_NUM_BIDIR_ENDPOINTS];
++
++static void musb_dc_fifo_slots_reset(void)
++{
++    memset(s_musb_dc_tx_fifo, 0, sizeof(s_musb_dc_tx_fifo));
++    memset(s_musb_dc_rx_fifo, 0, sizeof(s_musb_dc_rx_fifo));
++}
++
+ void USBD_IRQHandler(uint8_t busid);
+ /* SoC INT_SRC_USB_HS ISR entry (void signature) -> USBD_IRQHandler(0). */
+ void USBD_IRQHandler_Compat(void);
+@@ -329,6 +351,7 @@ void usb_dc_riscv_poll_events(void)
+ 
+         if (usbd_evt & RISCV_USBD_PEND_RESET) {
+             memset(&g_musb_udc, 0, sizeof(struct musb_udc));
++            musb_dc_fifo_slots_reset();
+             g_musb_udc.fifo_size_offset = USB_CTRL_EP_MPS;
+             usbd_event_reset_handler(0);
+             usb_ep0_state = USB_EP0_STATE_SETUP;
+@@ -575,6 +598,7 @@ int usb_dc_init(uint8_t busid)
+     HWREGB(USB_BASE + MUSB_POWER_OFFSET) &= ~USB_POWER_HSENAB;
+ #endif
+ 
++    musb_dc_fifo_slots_reset();
+     musb_set_active_ep(0);
+     HWREGB(USB_BASE + MUSB_FADDR_OFFSET) = 0;
+ 
+@@ -725,11 +749,29 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
+             HWREGB(USB_BASE + MUSB_IND_RXCSRL_OFFSET) = USB_RXCSRL1_CLRDT;
+ 
+         fifo_size = musb_get_fifo_size(ep_cfg->ep_mps, &used);
+-
+-        HWREGB(USB_BASE + MUSB_RXFIFOSZ_OFFSET) = fifo_size & 0x0f;
+-        HWREGH(USB_BASE + MUSB_RXFIFOADD_OFFSET) = (g_musb_udc.fifo_size_offset >> 3);
+-
+-        g_musb_udc.fifo_size_offset += used;
++        if (used == 0U) {
++            g_musb_udc.out_ep[ep_idx].ep_enable = false;
++            musb_set_active_ep(old_ep_idx);
++            return -1;
++        }
++        if (s_musb_dc_rx_fifo[ep_idx].size_bytes >= used) {
++            HWREGB(USB_BASE + MUSB_RXFIFOSZ_OFFSET) = s_musb_dc_rx_fifo[ep_idx].size_code & 0x0f;
++            HWREGH(USB_BASE + MUSB_RXFIFOADD_OFFSET) = (s_musb_dc_rx_fifo[ep_idx].addr_bytes >> 3);
++        } else {
++            if (g_musb_udc.fifo_size_offset + used > MUSB_DC_FIFO_TOTAL_BYTES) {
++                USB_LOG_ERR("USBD RX FIFO overflow ep=0x%02x off=%lu need=%u\r\n",
++                            ep_cfg->ep_addr, (unsigned long)g_musb_udc.fifo_size_offset, used);
++                g_musb_udc.out_ep[ep_idx].ep_enable = false;
++                musb_set_active_ep(old_ep_idx);
++                return -1;
++            }
++            s_musb_dc_rx_fifo[ep_idx].addr_bytes = (uint16_t)g_musb_udc.fifo_size_offset;
++            s_musb_dc_rx_fifo[ep_idx].size_bytes = used;
++            s_musb_dc_rx_fifo[ep_idx].size_code = (uint8_t)(fifo_size & 0x0f);
++            HWREGB(USB_BASE + MUSB_RXFIFOSZ_OFFSET) = s_musb_dc_rx_fifo[ep_idx].size_code;
++            HWREGH(USB_BASE + MUSB_RXFIFOADD_OFFSET) = (s_musb_dc_rx_fifo[ep_idx].addr_bytes >> 3);
++            g_musb_udc.fifo_size_offset += used;
++        }
+     } else {
+         g_musb_udc.in_ep[ep_idx].ep_mps = ep_cfg->ep_mps;
+         g_musb_udc.in_ep[ep_idx].ep_type = ep_cfg->ep_type;
+@@ -770,11 +812,29 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
+             HWREGB(USB_BASE + MUSB_IND_TXCSRL_OFFSET) = USB_TXCSRL1_CLRDT;
+ 
+         fifo_size = musb_get_fifo_size(ep_cfg->ep_mps, &used);
+-
+-        HWREGB(USB_BASE + MUSB_TXFIFOSZ_OFFSET) = fifo_size & 0x0f;
+-        HWREGH(USB_BASE + MUSB_TXFIFOADD_OFFSET) = (g_musb_udc.fifo_size_offset >> 3);
+-
+-        g_musb_udc.fifo_size_offset += used;
++        if (used == 0U) {
++            g_musb_udc.in_ep[ep_idx].ep_enable = false;
++            musb_set_active_ep(old_ep_idx);
++            return -1;
++        }
++        if (s_musb_dc_tx_fifo[ep_idx].size_bytes >= used) {
++            HWREGB(USB_BASE + MUSB_TXFIFOSZ_OFFSET) = s_musb_dc_tx_fifo[ep_idx].size_code & 0x0f;
++            HWREGH(USB_BASE + MUSB_TXFIFOADD_OFFSET) = (s_musb_dc_tx_fifo[ep_idx].addr_bytes >> 3);
++        } else {
++            if (g_musb_udc.fifo_size_offset + used > MUSB_DC_FIFO_TOTAL_BYTES) {
++                USB_LOG_ERR("USBD TX FIFO overflow ep=0x%02x off=%lu need=%u\r\n",
++                            ep_cfg->ep_addr, (unsigned long)g_musb_udc.fifo_size_offset, used);
++                g_musb_udc.in_ep[ep_idx].ep_enable = false;
++                musb_set_active_ep(old_ep_idx);
++                return -1;
++            }
++            s_musb_dc_tx_fifo[ep_idx].addr_bytes = (uint16_t)g_musb_udc.fifo_size_offset;
++            s_musb_dc_tx_fifo[ep_idx].size_bytes = used;
++            s_musb_dc_tx_fifo[ep_idx].size_code = (uint8_t)(fifo_size & 0x0f);
++            HWREGB(USB_BASE + MUSB_TXFIFOSZ_OFFSET) = s_musb_dc_tx_fifo[ep_idx].size_code;
++            HWREGH(USB_BASE + MUSB_TXFIFOADD_OFFSET) = (s_musb_dc_tx_fifo[ep_idx].addr_bytes >> 3);
++            g_musb_udc.fifo_size_offset += used;
++        }
+     }
+ 
+     musb_set_active_ep(old_ep_idx);
+@@ -785,6 +845,39 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
+ int usbd_ep_close(uint8_t busid, const uint8_t ep)
+ {
+     (void)busid;
++    uint8_t ep_idx = USB_EP_GET_IDX(ep);
++    uint8_t old_ep_idx;
++
++    if (ep_idx == 0 || ep_idx > (USB_NUM_BIDIR_ENDPOINTS - 1)) {
++        return 0;
++    }
++
++    old_ep_idx = musb_get_active_ep();
++    musb_set_active_ep(ep_idx);
++
++    if (USB_EP_DIR_IS_OUT(ep)) {
++        HWREGH(USB_BASE + MUSB_INTRRXE_OFFSET) &= (uint16_t)~(1U << ep_idx);
++        HWREGH(USB_BASE + MUSB_INTRRX_OFFSET) = (uint16_t)(1U << ep_idx);
++        if (HWREGB(USB_BASE + MUSB_IND_RXCSRL_OFFSET) & USB_RXCSRL1_RXRDY) {
++            HWREGB(USB_BASE + MUSB_IND_RXCSRL_OFFSET) = USB_RXCSRL1_FLUSH;
++        }
++        g_musb_udc.out_ep[ep_idx].ep_enable = false;
++        g_musb_udc.out_ep[ep_idx].xfer_buf = NULL;
++        g_musb_udc.out_ep[ep_idx].xfer_len = 0;
++        g_musb_udc.out_ep[ep_idx].actual_xfer_len = 0;
++    } else {
++        HWREGH(USB_BASE + MUSB_INTRTXE_OFFSET) &= (uint16_t)~(1U << ep_idx);
++        HWREGH(USB_BASE + MUSB_INTRTX_OFFSET) = (uint16_t)(1U << ep_idx);
++        if (HWREGB(USB_BASE + MUSB_IND_TXCSRL_OFFSET) & USB_TXCSRL1_TXRDY) {
++            HWREGB(USB_BASE + MUSB_IND_TXCSRL_OFFSET) = USB_TXCSRL1_FLUSH;
++        }
++        g_musb_udc.in_ep[ep_idx].ep_enable = false;
++        g_musb_udc.in_ep[ep_idx].xfer_buf = NULL;
++        g_musb_udc.in_ep[ep_idx].xfer_len = 0;
++        g_musb_udc.in_ep[ep_idx].actual_xfer_len = 0;
++    }
++
++    musb_set_active_ep(old_ep_idx);
+     return 0;
+ }
+ 
+@@ -1119,6 +1212,7 @@ void USBD_IRQHandler(uint8_t busid)
+     /* Receive a reset signal from the USB bus */
+     if (is & USB_IS_RESET) {
+         memset(&g_musb_udc, 0, sizeof(struct musb_udc));
++        musb_dc_fifo_slots_reset();
+         g_musb_udc.fifo_size_offset = USB_CTRL_EP_MPS;
+         usbd_event_reset_handler(0);
+         HWREGH(USB_BASE + MUSB_INTRTXE_OFFSET) = USB_TXIE_EP0;

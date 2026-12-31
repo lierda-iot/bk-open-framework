@@ -1,0 +1,16 @@
+# Extra host tools on top of the official Beken build image for BK7239N bk_idk
+# standalone builds (BK7259 / BK7258 Armino SMP builds use the official base
+# image directly without requiring extra packages or network access):
+#   - xxd:    required by bk_idk tools/build_tools/postbuild_process.sh
+#   - pandas: required by bk_idk tools/build_tools/sys_persist_config/sys_persist_config_tool.py
+#
+# Built automatically on first BK7239N firmware build (tools/build.ps1 on Windows,
+# dbuild.sh on Linux/macOS). Host-side tools/tests use a separate image
+# (tools/docker/Dockerfile.host).
+ARG BASE_IMAGE=bekencorp/armino-idk:1.5
+FROM ${BASE_IMAGE}
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends xxd \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m pip install --no-cache-dir pandas==2.0.3

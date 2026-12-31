@@ -1,0 +1,29 @@
+bk_carplay Third-Party & License Notice
+=======================================
+
+This component adapts wired CarPlay protocol, USB NCM/NTB16 framing,
+bounded H.264 queue, and touch/display geometry logic from:
+- CarPlay-Tab5 (https://github.com/songjw0820/CarPlay-Tab5)
+- Carplay-S3   (https://github.com/xmz28/Carplay-S3)
+- DiPlay       (upstream CarPlay AirPlay/RTSP reference)
+- ESP32 CarPlay Web Relay contributors (Copyright (C) 2026)
+
+Upstream protocol code is licensed under GPL-3.0-or-later. Accordingly,
+components/bk_carplay is licensed under GPL-3.0-or-later (full license
+text in components/bk_carplay/COPYING; detailed attribution in
+components/bk_carplay/THIRD_PARTY_NOTICES.md) and kept self-contained
+from Apache-2.0 core framework components.
+
+Distribution Notice:
+Because components/bk_carplay is GPL-3.0-or-later, it is distributed in
+full corresponding source form rather than as a sourceless prebuilt
+archive. Integrators must ensure any redistributed firmware binary that
+links bk_carplay complies with GPL-3.0-or-later (including compatibility
+with any linked SDK/platform libraries).
+
+Authentication Notice:
+This repository does not ship any MFi credentials, certificates or test
+keys. Integrators must supply their own MFi authentication provider
+through the bk_cp_auth_provider_t interface
+(bk_carplay_set_auth_provider(), bk_carplay_lockdown_set_iap2_cfg(), and
+bk_cp_airplay_set_auth_provider()).

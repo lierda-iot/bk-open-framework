@@ -1,0 +1,29 @@
+# Keep LF line endings for scripts, configs, docs, and content-hashed assets so
+# Windows checkouts match Linux/macOS and container builds byte-for-byte
+# (independent of core.autocrlf).
+*.sh text eol=lf
+tools/bk text eol=lf
+*.py text eol=lf
+*.ps1 text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.mk text eol=lf
+Kconfig* text eol=lf
+Makefile text eol=lf
+*defconfig* text eol=lf
+# SDK patch manifests lock the original bytes, including line endings.
+sdk_patches/**/*.patch -text
+examples/**/*.patch -text
+tools/docker/* text eol=lf
+
+# Vendored Espressif components are verified by tree SHA-256; preserve their
+# exact bytes (some upstream files are stored with CRLF) on every platform.
+components/bk_esp_compat/managed_components/** -text
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.bin binary

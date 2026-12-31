@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+name: bk7239n_wf29
+board: bk7239n_wf29
+chip: BK7239N
+profile: minimal
+project_layout: armino_standalone
+sdk:
+  repository: https://github.com/bekencorp/bk_idk.git
+  ref: v2.2.1.21
+  tag_object_sha: 64640b9e6bc2c082feb6acad4cecaa77b7e9b34e
+  peeled_commit_sha: a0c6ca1f10af2e9361cb706ad3c902cc08092c39
+solution: null
+components: []
+verification:
+  sdk_peeled_commit_sha: a0c6ca1f10af2e9361cb706ad3c902cc08092c39
